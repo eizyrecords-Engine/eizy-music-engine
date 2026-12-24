@@ -1,6 +1,7 @@
 """Run on a clean CI runner with Playwright's Chromium. No external audio."""
 import contextlib
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -109,6 +110,17 @@ def smoke(browser, url, dest):
     expect(select("#export")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     page.screenshot(path="studio-mobile.png", full_page=True)
+    # Chromium is launched with a virtual input backed only by the bundled demo.
+    select("#record").click()
+    expect(select("#status")).to_contain_text("Grabando")
+    page.wait_for_function("document.getElementById('time').textContent >= '00:01.0'")
+    select("#record").click()
+    expect(select("#count")).to_have_text("3")
+    ready()
+    recorded = get("#soloWav", "mic.wav")
+    with wave.open(str(recorded)) as take:
+        assert take.getnframes() >= 20000
+        assert any(take.readframes(take.getnframes()))
     assert not errors, errors
     page.close()
     print("Studio mixing, playback, export, project restore and mobile layout passed.")
@@ -116,7 +128,14 @@ def smoke(browser, url, dest):
 
 if __name__ == "__main__":
     with local_app() as url, tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
-        chrome = p.chromium.launch(executable_path=os.getenv("STUDIO_CHROME"))
+        mic = Path(tmp) / "virtual-mic.wav"
+        subprocess.run(["ffmpeg", "-v", "error", "-i", str(ROOT / "studio/demo.mp3"),
+                        "-ar", "44100", "-ac", "1", str(mic)], check=True)
+        chrome = p.chromium.launch(
+            executable_path=os.getenv("STUDIO_CHROME"),
+            args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
+                  "--use-file-for-fake-audio-capture=" + str(mic)],
+        )
         try:
             smoke(chrome, url, Path(tmp))
         finally:

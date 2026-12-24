@@ -5,13 +5,15 @@
 
 Un estudio multipista para abrir grabaciones propias, practicar con una base, revisar la armonía y llevar el resultado a tu DAW. La interfaz y el procesamiento básico funcionan en el navegador. El proyecto también incluye una biblioteca de Python y conexiones opcionales a modelos locales.
 
+![Dos pistas en EIZY Studio con la toma seleccionada a 444 Hz y el análisis de acordes](docs/studio.png)
+
 ## Probar en un minuto
 
 1. [Descarga el ZIP](https://github.com/eizyrecords-Engine/eizy-music-engine/archive/refs/heads/main.zip) y extrae la carpeta completa.
 2. Con Python 3.10 o posterior, abre **iniciar-estudio.cmd** en Windows. En macOS o Linux, ejecuta `python3 start_studio.py --open` desde la carpeta.
 3. Pulsa **Probar demo** y después **Reproducir**. Usa **Transcripción** con una toma solista, o añade pistas y pulsa **Exportar WAV**.
 
-Sin Python, abre [studio/index.html](studio/index.html) desde la carpeta extraída y elige [demo.mp3](studio/demo.mp3) manualmente. Para grabación y procesamiento en segundo plano, usa el servidor local.
+Si no tienes Python, el lanzador de Windows abre la edición estática. También puedes abrir [studio/index.html](studio/index.html) desde la carpeta extraída y elige [demo.mp3](studio/demo.mp3) manualmente. Para grabación y procesamiento en segundo plano, usa el servidor local.
 
 ### Un ejemplo de ensayo
 

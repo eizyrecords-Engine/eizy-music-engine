@@ -44,6 +44,11 @@ class StudioTests(unittest.TestCase):
         response = conn.getresponse()
         data = response.read()
         conn.close()
+        # The last byte can arrive before the server has finished cleaning
+        # its temporary files. Synchronize with the end of the request.
+        if body is not None:
+            self.assertTrue(studio.JOB.acquire(timeout=3), "The worker didn't release its lock")
+            studio.JOB.release()
         self.assertEqual(int(response.getheader("Content-Length")), len(data))
         return response.status, data
 
