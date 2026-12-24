@@ -1,6 +1,7 @@
 """Run on a clean CI runner with Playwright's Chromium. No external audio."""
 import contextlib
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -113,7 +114,7 @@ def smoke(browser, url, dest):
     # Chromium is launched with a virtual input backed only by the bundled demo.
     select("#record").click()
     expect(select("#status")).to_contain_text("Grabando")
-    page.wait_for_function("document.getElementById('time').textContent >= '00:01.0'")
+    expect(select("#time")).to_have_text(re.compile(r"^00:0[1-9]\."))
     select("#record").click()
     expect(select("#count")).to_have_text("3")
     ready()

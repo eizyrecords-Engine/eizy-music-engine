@@ -13,7 +13,7 @@ Un estudio multipista para abrir grabaciones propias, practicar con una base, re
 2. Con Python 3.10 o posterior, abre **iniciar-estudio.cmd** en Windows. En macOS o Linux, ejecuta `python3 start_studio.py --open` desde la carpeta.
 3. Pulsa **Probar demo** y después **Reproducir**. Usa **Transcripción** con una toma solista, o añade pistas y pulsa **Exportar WAV**.
 
-Si no tienes Python, el lanzador de Windows abre la edición estática. También puedes abrir [studio/index.html](studio/index.html) desde la carpeta extraída y elige [demo.mp3](studio/demo.mp3) manualmente. Para grabación y procesamiento en segundo plano, usa el servidor local.
+Si no tienes Python, el lanzador de Windows abre la edición estática. También puedes abrir [studio/index.html](studio/index.html) desde la carpeta extraída y elegir [demo.mp3](studio/demo.mp3) manualmente. Para grabación y procesamiento en segundo plano, usa el servidor local.
 
 ### Un ejemplo de ensayo
 
