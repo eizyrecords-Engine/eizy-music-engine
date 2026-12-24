@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>EIZY Studio · EIZY Records</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0b0b0f">
+  <link rel="stylesheet" href="studio.css">
+  <link rel="icon" href="mark.svg">
+  <script defer src="dsp.js"></script>
+  <script defer src="formats.js"></script>
+  <script defer src="studio.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="mark.svg" alt="">EIZY <b>STUDIO</b></div>
+    <div class="grow"></div>
+    <span class="local"><i></i>Sesión local</span>
+    <button id="open" data-icon="open" title="Abrir sesión .eizy">Abrir</button>
+    <button id="save" data-icon="save" data-needs="track">Guardar</button>
+    <button id="help" class="square" data-icon="help" aria-label="Guía y atajos" title="Guía y atajos"></button>
+  </header>
+  <main>
+    <div class="session">
+      <label class="session-title"><input id="title" aria-label="Nombre de sesión" value="Sesión sin título" maxlength="56" spellcheck="false"><span data-icon="edit"></span></label>
+      <div class="grow"></div>
+      <button class="outline" data-icon="plus" id="import">Importar audio</button>
+      <button class="primary" data-icon="download" id="export" data-needs="track">Exportar WAV</button>
+    </div>
+    <div class="work">
+      <section class="panel transport" aria-label="Transporte">
+        <div class="buttons">
+          <button id="home" class="square" data-icon="home" aria-label="Volver al inicio" title="Inicio" data-needs="track"></button>
+          <button id="play" data-icon="play" aria-label="Reproducir" title="Reproducir · Espacio" data-needs="track"></button>
+          <button id="record" class="square" data-icon="record" aria-label="Grabar micrófono" title="Grabar micrófono"></button>
+          <button id="loop" class="square" data-icon="loop" aria-pressed="false" aria-label="Repetir sesión" title="Repetir sesión" data-needs="track"></button>
+        </div>
+        <div class="position"><strong id="time">00:00.0</strong><small id="length">/ 00:00.0</small></div>
+        <div class="beat"><input id="bpm" type="number" value="120" min="30" max="400" aria-label="BPM de la sesión"><small>BPM</small>
+          <div class="step"><button id="half" title="Mitad de pulso sin cambiar el audio">½</button><button id="double" title="Doble pulso sin cambiar el audio">×2</button></div>
+        </div>
+        <div class="grow"></div>
+        <label class="master" data-icon="volume"><input type="range" id="master" aria-label="Volumen general" min="0" max="1.5" step="0.01" value="0.85"><output id="level">85%</output></label>
+        <div id="meter" aria-label="Medidor de salida"><div></div></div>
+      </section>
+      <section class="panel timeline" id="drop" aria-label="Línea de tiempo">
+        <div class="ruler"><div class="count"><span data-icon="layers"></span> Pistas <span id="count">0</span></div><div id="scale"></div></div>
+        <div id="tracks"></div>
+        <div id="needle" hidden></div>
+        <div id="empty">
+          <canvas id="ribbon" aria-hidden="true"></canvas>
+          <div class="center">
+            <div data-icon="wave" class="wave"></div>
+            <h1>Suelta tus pistas aquí</h1>
+            <p>Importa MP3 o WAV, o graba desde el micrófono.</p>
+            <div class="row">
+              <button class="outline" data-icon="upload" id="choose">Elegir archivos</button>
+              <button class="ghost" id="demo" data-icon="play">Probar demo</button>
+            </div>
+          </div>
+        </div>
+        <div id="trackFoot" hidden>
+          <button data-icon="plus" id="more">Añadir pista</button>
+          <span>Selecciona una onda para mover el cursor.</span>
+        </div>
+      </section>
+      <aside class="panel inspector">
+        <div class="panel-title"><span data-icon="sliders"></span> Ajustes de pista <div class="grow"></div>
+          <button class="square" data-needs="track" data-icon="reset" id="reset" aria-label="Restaurar audio original" title="Restaurar audio original"></button>
+        </div>
+        <div class="inside">
+          <div class="selection" id="selection">Ninguna pista seleccionada</div>
+          <fieldset id="params" disabled>
+            <div class="prop"><label for="speed">Velocidad</label><output id="speedText">1.00×</output></div>
+            <input type="range" min=".5" max="2" step=".01" value="1" id="speed">
+            <div class="limits"><span>0.5×</span><span>2×</span></div>
+            <div class="prop"><label for="pitch">Transposición</label><output id="pitchText">0 st</output></div>
+            <input type="range" min="-12" max="12" step="1" value="0" id="pitch">
+            <div class="limits"><span>−12 st</span><span>+12 st</span></div>
+            <div class="prop"><label for="source">Afinación de origen</label>
+              <select id="source"><option>432</option><option selected>440</option><option>444</option></select>
+            </div>
+            <div class="tuning" aria-label="Afinación de destino">
+              <label><input type="radio" name="tuning" value="432"><span>432 Hz</span></label>
+              <label><input type="radio" name="tuning" value="440" checked><span>440 Hz</span></label>
+              <label><input type="radio" name="tuning" value="444"><span>444 Hz</span></label>
+            </div>
+            <button class="outline full" id="apply" data-icon="check">Aplicar cambios</button>
+            <div class="prop offset"><label for="offset">Inicio de pista</label><span><input id="offset" type="number" step=".01" min="0" max="600" value="0"> s</span></div>
+            <button id="soloWav" data-icon="download" class="full">Descargar pista WAV</button>
+          </fieldset>
+        </div>
+      </aside>
+      <section class="panel lab">
+        <nav aria-label="Herramientas de estudio">
+          <button data-tab="analysis" data-icon="wave" aria-pressed="true">Análisis</button>
+          <button data-tab="notes" data-icon="piano" aria-pressed="false">Transcripción</button>
+          <button data-tab="stems" data-icon="split" aria-pressed="false">Separación IA</button>
+          <button data-tab="backing" data-icon="layers" aria-pressed="false">Acompañamiento</button>
+        </nav>
+        <div class="tab" id="analysis">
+          <div class="row metrics">
+            <div><small>TEMPO</small><strong id="tempo">—</strong></div>
+            <div><small>TONALIDAD</small><strong id="key">—</strong></div>
+            <div class="grow"><small>ACORDE ACTUAL</small><strong id="chord">—</strong></div>
+            <button id="analyze" class="outline" data-needs="track" data-icon="analyze">Analizar pista</button>
+          </div>
+          <div id="chords"></div>
+          <button id="useTempo" class="ghost" hidden>Usar BPM detectados en la sesión</button>
+          <p id="analysisHint">Selecciona una pista para estimar su tempo, tonalidad y acordes.</p>
+        </div>
+        <div class="tab" id="notes" hidden>
+          <div class="row wrap">
+            <select id="mode" aria-label="Método de transcripción"><option value="mono">Una melodía · navegador</option><option value="basic">Polifonía · Basic Pitch</option></select>
+            <button class="outline" data-needs="track" id="transcribe">Transcribir pista</button>
+            <button id="midi" data-icon="download">MIDI</button><button id="xml" data-icon="download">MusicXML</button>
+          </div>
+          <p id="noteHint"></p>
+          <div id="detected"></div>
+        </div>
+        <div class="tab" id="stems" hidden>
+          <div class="row wrap">
+            <select id="model" aria-label="Instrumentos que quieres separar">
+              <option value="demucs">Voz, bajo, batería y resto · Demucs</option>
+              <option value="six">Seis pistas con piano y guitarra · Demucs</option>
+              <option value="accordion">Acordeón · SAM Audio</option>
+              <option value="saxophone">Saxofón · SAM Audio</option>
+              <option value="custom">Otro sonido · SAM Audio</option>
+            </select>
+            <input id="target" maxlength="72" placeholder="Ej. trumpet" aria-label="Sonido en inglés" hidden>
+            <button class="outline" id="separate" data-icon="split">Separar pistas</button>
+          </div>
+          <p id="aiHint"></p><button id="setup" data-icon="help">Cómo activar la IA local</button>
+        </div>
+        <div class="tab" id="backing" hidden>
+          <div class="row wrap">
+            <button class="outline" id="backDemo" data-icon="plus">Base de latin jazz</button>
+            <button id="brief" data-icon="copy">Copiar solicitud para Sound</button>
+            <button id="addBase" data-icon="upload">Importar base</button>
+          </div>
+          <p id="baseHint">Añade la base de práctica a 120 BPM o importa tu propio acompañamiento. Para crear uno nuevo, pega la solicitud en ChatGPT con Sound y trae aquí el archivo.</p>
+          <textarea id="request" readonly aria-label="Solicitud para Sound" hidden></textarea>
+        </div>
+      </section>
+    </div>
+    <footer><span id="status" role="status">Listo para crear.</span><div class="grow"></div><span id="format">EIZY RECORDS · 144 STUDIO</span></footer>
+  </main>
+  <dialog id="guide">
+    <div class="panel-title">Guía de EIZY Studio<div class="grow"></div><button id="close" class="square" data-icon="x" aria-label="Cerrar"></button></div>
+    <div class="inside">
+      <h3>Tu primera mezcla</h3>
+      <p>Elige «Probar demo» o arrastra tus archivos. Usa Espacio para reproducir y pulsa sobre una onda para moverte. M silencia y S deja una pista en solo. Ajusta volumen, panorama e inicio por pista.</p>
+      <p>Con audífonos puestos, pulsa el círculo rojo para grabar una toma sobre las pistas activas. Vuelve a pulsarlo para terminar. Ajusta el inicio si el micrófono introduce latencia.</p>
+      <h3>Tempo y afinación</h3>
+      <p>½ y ×2 cambian la lectura del pulso y la cuadrícula de exportación. El audio sigue a su velocidad. Para acelerar una pista, cambia Velocidad y pulsa Aplicar. Elige la referencia de origen correcta antes de afinar.</p>
+      <h3>Archivos locales</h3>
+      <p>Guarda tu sesión .eizy antes de salir. Incluye el audio en PCM de 16 bits y los ajustes. El análisis y las notas se pueden recalcular. Las transcripciones son aproximadas y el borrador MusicXML usa 4/4. Revisa el resultado antes de usarlo.</p>
+      <h3>IA opcional en tu equipo</h3>
+      <p>Para Basic Pitch, Demucs o SAM Audio, instala el modelo que necesites siguiendo docs/studio.md. Abre el estudio con <code>python start_studio.py --ai</code>. Solo la pista elegida se procesa en tu equipo. La primera ejecución puede descargar modelos.</p>
+      <p>Demo de latin jazz creada con Sound para EIZY Studio. Usa solo grabaciones que tengas permiso de procesar.</p>
+    </div>
+  </dialog>
+  <input type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" multiple id="files" hidden>
+  <input type="file" accept=".eizy" id="project" hidden>
+  <div id="notice" role="alert" hidden></div>
+  <div id="busy" hidden><div class="panel"><span class="spinner"></span><b id="job"></b><button class="outline" id="cancel" hidden>Cancelar</button></div></div>
+</body>
+</html>

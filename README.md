@@ -1,17 +1,36 @@
-# EIZY Music Engine
+# EIZY Studio · EIZY Music Engine
 
-Early-stage MIT-licensed Python toolkit for music timing and harmony, developed for musicians, educators and independent producers.
+[![Tests](https://github.com/eizyrecords-Engine/eizy-music-engine/actions/workflows/tests.yml/badge.svg)](https://github.com/eizyrecords-Engine/eizy-music-engine/actions/workflows/tests.yml)
+[Guía en español](docs/studio.md) · [Integración web](docs/studio.md#integrar-en-eizy-records) · [Python API](#python-toolkit) · [MIT](LICENSE)
 
-## Current features
+Un estudio multipista para abrir grabaciones propias, practicar con una base, revisar la armonía y llevar el resultado a tu DAW. La interfaz y el procesamiento básico funcionan en el navegador. El proyecto también incluye una biblioteca de Python y conexiones opcionales a modelos locales.
 
-- Convert MIDI tick positions between PPQ resolutions.
-- Calculate half-time and double-time pulse rates without changing audio playback.
-- Generate a two-bar 3-2 son clave timing grid.
-- Generate MIDI pitches for seventh chords (m7, maj7, 7, m7b5).
+## Probar en un minuto
 
-## Installation
+1. [Descarga el ZIP](https://github.com/eizyrecords-Engine/eizy-music-engine/archive/refs/heads/main.zip) y extrae la carpeta completa.
+2. Con Python 3.10 o posterior, abre **iniciar-estudio.cmd** en Windows. En macOS o Linux, ejecuta `python3 start_studio.py --open` desde la carpeta.
+3. Pulsa **Probar demo** y después **Reproducir**. Usa **Transcripción** con una toma solista, o añade pistas y pulsa **Exportar WAV**.
 
-Requires Python 3.10 or newer.
+Sin Python, abre [studio/index.html](studio/index.html) desde la carpeta extraída y elige [demo.mp3](studio/demo.mp3) manualmente. Para grabación y procesamiento en segundo plano, usa el servidor local.
+
+### Un ejemplo de ensayo
+
+Si el analizador marca 82 BPM y cuentas la pieza a 164, pulsa **×2**. El piano, el bajo y la batería mantienen su posición. Para ensayar más despacio, selecciona una pista, ajusta **Velocidad** y pulsa **Aplicar cambios**. La afinación se controla por separado.
+
+| Herramienta | Alcance actual |
+| --- | --- |
+| Pistas | Importación MP3/WAV, tomas sucesivas de micrófono, volumen, panorama, silencio, solo, inicio y repetición |
+| Análisis | Estimación de pulso, tonalidad mayor o menor y tríadas con marcas de tiempo |
+| Práctica | Velocidad de 0,5× a 2×, transposición de ±12 semitonos y referencias de 432, 440 y 444 Hz |
+| Exportación | WAV de pista o mezcla, sesión local .eizy, transcripción monofónica a MIDI y MusicXML |
+| IA opcional | Basic Pitch para polifonía, Demucs para separar pistas y SAM Audio para un sonido concreto |
+| Acompañamiento | Base de práctica, importación y solicitud para copiar en ChatGPT con Sound. La generación se hace fuera del estudio |
+
+Las estimaciones requieren revisión musical. Los modelos, sus pesos y sus entornos de ejecución se instalan por separado. La integración de IA es experimental. Las pruebas del servidor usan sustitutos de los modelos.
+
+## Python toolkit
+
+The Python library supports PPQ conversion, pulse comparisons, a son clave grid and seventh-chord pitches. The web app can run independently of the package. Run these commands from a source checkout.
 
 ```sh
 python -m pip install -e .
@@ -19,22 +38,15 @@ python examples/demo.py
 python -m unittest discover -s tests -v
 ```
 
-## Example
-
 ```python
-from eizy_music_engine import equivalent_pulse, chord_notes
-print(equivalent_pulse(82))  # 164
-print(chord_notes(60, 'm7'))  # [60, 63, 67, 70]
+from eizy_music_engine import equivalent_pulse, rescale_ticks
+
+assert equivalent_pulse(82) == 164
+assert rescale_ticks(480, 480, 960) == 960
 ```
 
-## Status
+See [contributing](CONTRIBUTING.md) for JavaScript, browser and server tests, [roadmap](docs/roadmap.md) for open work and [community](docs/community.md) to get involved.
 
-Version 0.1.0 development prototype. No audio time stretching, MIDI file rendering, AI generation or stem separation yet. See [roadmap](docs/roadmap.md).
+## Créditos
 
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). Contributions and reproducible bug reports are welcome. Use only original or appropriately licensed musical examples.
-
-## License
-
-[MIT](LICENSE).
+EIZY Records · 144 Studio. Código y documentación bajo [MIT](LICENSE). La única toma de ejemplo, `studio/demo.mp3`, se creó con Sound para esta demostración. Los modelos externos conservan sus propias licencias. Este repositorio se distribuye sin grabaciones privadas, claves ni un catálogo comercial.

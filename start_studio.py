@@ -1,0 +1,216 @@
+"""Loopback-only server for EIZY Studio. No AI or network downloads by default."""
+
+import argparse
+import json
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import wave
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+ROOT = Path(__file__).resolve().parent
+ASSETS = {
+    "index.html": "text/html; charset=utf-8",
+    "studio.js": "text/javascript; charset=utf-8",
+    "dsp.js": "text/javascript; charset=utf-8",
+    "formats.js": "text/javascript; charset=utf-8",
+    "studio.css": "text/css; charset=utf-8",
+    "mark.svg": "image/svg+xml",
+    "demo.mp3": "audio/mpeg",
+}
+ENGINES = {"basic": "basic_pitch", "demucs": "demucs", "sam": "sam_audio"}
+MODELS = {"basic": "basic", "demucs": "demucs", "six": "demucs",
+          "accordion": "sam", "saxophone": "sam", "custom": "sam"}
+JOB = threading.Lock()
+MAX_BYTES = 180 * 48000 * 4 + 44
+
+
+def available(python, module):
+    """Check each optional environment without importing large ML frameworks."""
+    try:
+        result = subprocess.run(
+            [python, "-I", "-c", "import importlib.util as u, sys; "
+             "sys.exit(0 if u.find_spec(sys.argv[1]) else 1)", module],
+            capture_output=True, timeout=10, check=False,
+        )
+        return result.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def valid_input(path):
+    try:
+        with wave.open(str(path), "rb") as f:
+            frames = f.getnframes()
+            return (f.getnchannels() in (1, 2) and f.getsampwidth() == 2
+                    and f.getframerate() in (44100, 48000)
+                    and 0 < frames <= 180 * f.getframerate()
+                    and path.stat().st_size == frames * f.getnchannels() * 2 + 44)
+    except (EOFError, wave.Error):
+        return False
+
+
+def process(python, model, target, folder):
+    """Use isolated subprocesses so optional packages can live in separate venvs."""
+    source = folder / "input.wav"
+    if model in ("six", "demucs"):
+        preset = "htdemucs_6s" if model == "six" else "htdemucs"
+        command = [python, "-I", "-m", "demucs.separate", "-n", preset, "--clip-mode",
+                   "clamp", "-o", str(folder), str(source)]
+        dest = folder / preset / "input"
+        names = {"Voz": "vocals", "Bajo": "bass", "Bateria": "drums", "Otros": "other"}
+        if model == "six":
+            names.update({"Piano": "piano", "Guitarra": "guitar"})
+    else:
+        command = [python, "-I", str(ROOT / "studio_ai.py"), model, target]
+        dest = folder
+        names = {{"accordion": "Acordeon", "saxophone": "Saxo"}.get(model, "Objetivo"):
+                 "target", "Resto": "residual"}
+    subprocess.run(command, cwd=folder, check=True, timeout=1200)
+    if model == "basic":
+        return (folder / "notes.json").read_bytes()
+    files = {name: dest / (stem + ".wav") for name, stem in names.items()}
+    if not all(f.is_file() and 44 < f.stat().st_size <= 128 * 1024**2 for f in files.values()):
+        raise ValueError("Missing or unsupported model output")
+    return files
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "EIZY Studio"
+
+    def log_message(self, fmt, *args):
+        # Avoid logging descriptive isolation prompts in URLs.
+        pass
+
+    def local(self, writing=False):
+        hosts = {f"{name}:{self.server.server_port}" for name in ("localhost", "127.0.0.1")}
+        host = self.headers.get("Host")
+        return host in hosts and (not writing or (
+            self.headers.get("Origin") == f"http://{host}"
+            and self.headers.get("X-Eizy") == "studio"
+        ))
+
+    def headers_for(self, status, kind, length):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(length))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                         "worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+        self.send_header("Permissions-Policy", "microphone=(self), camera=()")
+        self.end_headers()
+
+    def send(self, value, kind="application/json", status=200):
+        if isinstance(value, dict):
+            value = json.dumps(value).encode()
+        self.headers_for(status, kind, len(value))
+        self.wfile.write(value)
+
+    def problem(self, message, code=400):
+        self.send({"error": message}, status=code)
+
+    def do_GET(self):
+        if not self.local():
+            return self.problem("Host no permitido.", 403)
+        path = urlsplit(self.path).path.removeprefix("/") or "index.html"
+        if path == "api/capabilities":
+            return self.send({name: name in self.server.engines for name in ENGINES})
+        if path not in ASSETS:
+            return self.problem("Recurso no disponible.", 404)
+        self.send((ROOT / "studio" / path).read_bytes(), ASSETS[path])
+
+    def send_stems(self, stems):
+        boundary = "eizy-" + secrets.token_hex(16)
+        parts = []
+        for i, (key, file) in enumerate(stems.items()):
+            header = (f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"; '
+                      f'filename="stem{i}.wav"\r\nContent-Type: audio/wav\r\n\r\n').encode()
+            parts.append((header, file))
+        end = f"--{boundary}--\r\n".encode()
+        length = len(end) + sum(len(h) + f.stat().st_size + 2 for h, f in parts)
+        self.headers_for(200, "multipart/form-data; boundary=" + boundary, length)
+        for header, file in parts:
+            self.wfile.write(header)
+            with file.open("rb") as src:
+                shutil.copyfileobj(src, self.wfile)
+            self.wfile.write(b"\r\n")
+        self.wfile.write(end)
+
+    def do_POST(self):
+        url = urlsplit(self.path)
+        if not self.local(writing=True) or url.path != "/api/process":
+            return self.problem("Solo se permite el estudio local.", 403)
+        options = parse_qs(url.query)
+        model = options.get("model", [""])[0]
+        python = self.server.engines.get(MODELS.get(model))
+        if not python:
+            return self.problem("Modelo local sin activar. Consulta la guía.", 503)
+        target = options.get("target", [""])[0].strip() if model == "custom" else model
+        if not target or len(target) > 72 or not target.isprintable():
+            return self.problem("Usa una descripción breve del sonido.")
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if self.headers.get_content_type() != "audio/wav" or not 44 < length <= MAX_BYTES:
+            return self.problem("Se necesita un WAV de hasta 3 minutos.", 413)
+        if not JOB.acquire(blocking=False):
+            return self.problem("Ya se está procesando otra pista.", 409)
+        try:
+            with tempfile.TemporaryDirectory(prefix="eizy-") as tmp:
+                folder = Path(tmp)
+                source = folder / "input.wav"
+                self.connection.settimeout(60)
+                body = self.rfile.read(length)
+                source.write_bytes(body)
+                del body
+                if source.stat().st_size != length or not valid_input(source):
+                    return self.problem("Formato WAV incompatible.")
+                result = process(python, model, target, folder)
+                if isinstance(result, bytes):
+                    self.send(result)
+                else:
+                    self.send_stems(result)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except (OSError, ValueError, subprocess.SubprocessError):
+            self.problem("Falló el modelo local. Revisa su instalación y la terminal.", 500)
+        finally:
+            JOB.release()
+
+
+def serve():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--open", action="store_true", help="Abrir en el navegador")
+    parser.add_argument("--ai", action="store_true", help="Activar modelos instalados")
+    for name in ENGINES:
+        parser.add_argument(f"--{name}-python", default=sys.executable)
+    args = parser.parse_args()
+    with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
+        server.engines = {}
+        if args.ai:
+            for key, package in ENGINES.items():
+                exe = getattr(args, key + "_python")
+                if available(exe, package):
+                    server.engines[key] = str(Path(shutil.which(exe) or exe).absolute())
+        url = f"http://127.0.0.1:{server.server_port}/"
+        print("EIZY Studio", url, "· IA local:", ", ".join(server.engines) or "desactivada", flush=True)
+        if args.open:
+            webbrowser.open(url)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    serve()

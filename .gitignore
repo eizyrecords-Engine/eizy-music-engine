@@ -221,3 +221,20 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local sessions, private recordings and model caches
+*.eizy
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.mid
+*.musicxml
+*.dat
+*.pt
+*.pth
+*.onnx
+*.safetensors
+!studio/demo.mp3
+studio-*.png
+.venv-*/
