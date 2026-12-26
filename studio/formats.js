@@ -1,22 +1,31 @@
 /* Export only decoded takes and notes detected in a recording. No synthesis. */
 (function (root) {
   'use strict'
-  function wav(buffer) {
-    const n = buffer.numberOfChannels
-    const channels = Array.from({ length: n }, (_, i) => buffer.getChannelData(i))
-    const bytes = new ArrayBuffer(44 + buffer.length * n * 2)
+  // EIZY01 embeds canonical PCM16 WAV files with a fixed 44-byte header.
+  function pcmHeader(n, rate, dataSize) {
+    const bytes = new ArrayBuffer(44)
     const view = new DataView(bytes)
     const u16 = (i, v) => view.setUint16(i, v, true)
     const u32 = (i, v) => view.setUint32(i, v, true)
     const tag = (i, s) => new Uint8Array(bytes, i, s.length).set(new TextEncoder().encode(s))
-    tag(0, 'RIFF'); u32(4, bytes.byteLength - 8); tag(8, 'WAVEfmt '); u32(16, 16)
-    u16(20, 1); u16(22, n); u32(24, buffer.sampleRate); u32(28, 2 * n * buffer.sampleRate)
-    u16(32, 2 * n); u16(34, 16); tag(36, 'data'); u32(40, bytes.byteLength - 44)
+    tag(0, 'RIFF'); u32(4, dataSize + 36); tag(8, 'WAVEfmt '); u32(16, 16)
+    u16(20, 1); u16(22, n); u32(24, rate); u32(28, 2 * n * rate)
+    u16(32, 2 * n); u16(34, 16); tag(36, 'data'); u32(40, dataSize)
+    return new Uint8Array(bytes)
+  }
+  function wav(buffer) {
+    const n = buffer.numberOfChannels
+    const channels = Array.from({ length: n }, (_, i) => buffer.getChannelData(i))
+    const dataSize = buffer.length * n * 2
+    const bytes = new ArrayBuffer(44 + dataSize)
+    const view = new DataView(bytes)
+    new Uint8Array(bytes).set(pcmHeader(n, buffer.sampleRate, dataSize))
     let offset = 44
     for (let i = 0; i < buffer.length; i++) {
       for (const channel of channels) {
-        const x = Math.min(1, Math.max(-1, channel[i]))
-        view.setInt16(offset, Math.round(x * (x < 0 ? 32768 : 32767)), true)
+        // Match PCM16 decoding on both sides of zero, then saturate +1.
+        const sample = Math.round(channel[i] * 32768)
+        view.setInt16(offset, Math.min(32767, Math.max(-32768, sample)), true)
         offset += 2
       }
     }
@@ -138,19 +147,30 @@
     const length = new DataView(await file.slice(6, 10).arrayBuffer()).getUint32(0)
     if (length > 65536 || length + 10 >= file.size) fail()
     let offset = length + 10
-    const meta = JSON.parse(await file.slice(10, offset).text())
+    const header = await file.slice(10, offset).text()
+    let meta
+    try { meta = JSON.parse(header) } catch { fail() }
     const inRange = (v, a, b) => Number.isFinite(v) && v >= a && v <= b
-    if (typeof meta.title !== 'string' || !inRange(meta.bpm, 30, 400) || !inRange(meta.master, 0, 1.5) ||
+    if (!meta || typeof meta.title !== 'string' || !inRange(meta.bpm, 30, 400) || !inRange(meta.master, 0, 1.5) ||
         !Array.isArray(meta.tracks) || !inRange(meta.tracks.length, 1, 12)) fail()
     for (const track of meta.tracks) {
+      if (!track) fail()
       const p = track.params
-      if (!Number.isInteger(track.size) || track.size < 44 || offset + track.size > file.size ||
+      if (!Number.isInteger(track.size) || track.size <= 44 || offset + track.size > file.size ||
           !inRange(track.pan, -1, 1) || !inRange(track.volume, 0, 1.5) || !inRange(track.offset, 0, 600) ||
           typeof track.name !== 'string' || typeof track.solo !== 'boolean' || typeof track.muted !== 'boolean' ||
           !p || ![432, 440, 444].includes(p.tuning) || ![432, 440, 444].includes(p.source) ||
           !inRange(p.semitones, -12, 12) || !inRange(p.speed, 0.5, 2)) fail()
       track.audio = file.slice(offset, offset + track.size)
-      if (await track.audio.slice(0, 4).text() !== 'RIFF') fail()
+      const bytes = await track.audio.slice(0, 44).arrayBuffer()
+      const view = new DataView(bytes)
+      const channels = view.getUint16(22, true), rate = view.getUint32(24, true)
+      const dataSize = track.size - 44
+      if (![1, 2].includes(channels) || !rate || dataSize % (2 * channels)) fail()
+      const expected = pcmHeader(channels, rate, dataSize)
+      if (expected.some((byte, i) => byte !== view.getUint8(i))) fail()
+      track.channels = channels
+      track.sampleRate = rate
       offset += track.size
     }
     if (offset !== file.size) fail()

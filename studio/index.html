@@ -36,7 +36,7 @@
           <button id="loop" class="square" data-icon="loop" aria-pressed="false" aria-label="Repetir sesión" title="Repetir sesión" data-needs="track"></button>
         </div>
         <div class="position"><strong id="time">00:00.0</strong><small id="length">/ 00:00.0</small></div>
-        <div class="beat"><input id="bpm" type="number" value="120" min="30" max="400" aria-label="BPM de la sesión"><small>BPM</small>
+        <div class="beat"><input id="bpm" type="number" value="120" min="30" max="400" step="any" inputmode="decimal" aria-label="BPM de la sesión"><small>BPM</small>
           <div class="step"><button id="half" title="Mitad de pulso sin cambiar el audio">½</button><button id="double" title="Doble pulso sin cambiar el audio">×2</button></div>
         </div>
         <div class="grow"></div>
@@ -80,7 +80,7 @@
             <div class="prop"><label for="source">Afinación de origen</label>
               <select id="source"><option>432</option><option selected>440</option><option>444</option></select>
             </div>
-            <div class="tuning" aria-label="Afinación de destino">
+            <div class="tuning" role="group" aria-label="Afinación de destino">
               <label><input type="radio" name="tuning" value="432"><span>432 Hz</span></label>
               <label><input type="radio" name="tuning" value="440" checked><span>440 Hz</span></label>
               <label><input type="radio" name="tuning" value="444"><span>444 Hz</span></label>
@@ -93,10 +93,10 @@
       </aside>
       <section class="panel lab">
         <nav aria-label="Herramientas de estudio">
-          <button data-tab="analysis" data-icon="wave" aria-pressed="true">Análisis</button>
-          <button data-tab="notes" data-icon="piano" aria-pressed="false">Transcripción</button>
-          <button data-tab="stems" data-icon="split" aria-pressed="false">Separación IA</button>
-          <button data-tab="backing" data-icon="layers" aria-pressed="false">Acompañamiento</button>
+          <button data-tab="analysis" aria-controls="analysis" data-icon="wave" aria-pressed="true">Análisis</button>
+          <button data-tab="notes" aria-controls="notes" data-icon="piano" aria-pressed="false">Transcripción</button>
+          <button data-tab="stems" aria-controls="stems" data-icon="split" aria-pressed="false">Separación IA</button>
+          <button data-tab="backing" aria-controls="backing" data-icon="layers" aria-pressed="false">Acompañamiento</button>
         </nav>
         <div class="tab" id="analysis">
           <div class="row metrics">
@@ -152,7 +152,7 @@
       <p>Elige «Probar demo» o arrastra tus archivos. Usa Espacio para reproducir y pulsa sobre una onda para moverte. M silencia y S deja una pista en solo. Ajusta volumen, panorama e inicio por pista.</p>
       <p>Con audífonos puestos, pulsa el círculo rojo para grabar una toma sobre las pistas activas. Vuelve a pulsarlo para terminar. Ajusta el inicio si el micrófono introduce latencia.</p>
       <h3>Tempo y afinación</h3>
-      <p>½ y ×2 cambian la lectura del pulso y la cuadrícula de exportación. El audio sigue a su velocidad. Para acelerar una pista, cambia Velocidad y pulsa Aplicar. Elige la referencia de origen correcta antes de afinar.</p>
+      <p>Puedes introducir de 30 a 400 BPM, incluidos decimales. ½ y ×2 cambian la lectura del pulso y la cuadrícula de exportación. El audio sigue a su velocidad. Para acelerar una pista, cambia Velocidad y pulsa Aplicar. Elige la referencia de origen correcta antes de afinar.</p>
       <h3>Archivos locales</h3>
       <p>Guarda tu sesión .eizy antes de salir. Incluye el audio en PCM de 16 bits y los ajustes. El análisis y las notas se pueden recalcular. Las transcripciones son aproximadas y el borrador MusicXML usa 4/4. Revisa el resultado antes de usarlo.</p>
       <h3>IA opcional en tu equipo</h3>

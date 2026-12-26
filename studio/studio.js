@@ -34,7 +34,9 @@
   const limits = { count: 12, track: 600, total: 1200, bytes: 64 * 1024 * 1024 }
   const duration = () => Math.max(0, ...tracks.map(t => t.offset + t.buffer.duration))
   const position = () => playing ? Math.max(0, ctx.currentTime - started) : cursor
-  const bpm = () => Math.max(30, Math.min(400, Math.round(+$('bpm').value || 120)))
+  const clampBpm = value => Number.isFinite(value) ? Math.max(30, Math.min(400, value)) : 120
+  const bpm = () => clampBpm($('bpm').valueAsNumber)
+  const roundOffset = time => Math.round(time * 100) / 100
   const audible = t => !t.muted && (t.solo || !tracks.some(o => o.solo))
   const filename = s => s.replace(/[^\p{L}\p{N} _.-]+/gu, '').trim().slice(0, 64) || 'EIZY'
   function clock(s, decimal = true) {
@@ -171,9 +173,8 @@
       for (const v of levels) peak = Math.max(peak, Math.abs(v))
     }
     $('meter').firstElementChild.style.clipPath = 'inset(0 ' + (100 - Math.min(1, Math.sqrt(peak)) * 100) + '% 0 0)'
-    const local = elapsed - (selected?.offset || 0)
-    const active = selected && local >= 0 && local < selected.buffer.duration ?
-      selected.result?.chords.findLast(c => c.start <= local) : null
+    const active = selected && elapsed < selected.offset + selected.buffer.duration ?
+      selected.result?.chords.findLast(c => c.start + selected.offset <= elapsed) : null
     $('chord').textContent = active?.label || '—'
     const old = $('chords').querySelector('.active')
     if (old !== active?.button) {
@@ -251,7 +252,7 @@
     dirty = true
   }
   function setBpm(value) {
-    $('bpm').value = Math.min(400, Math.max(30, Math.round(value)))
+    $('bpm').value = clampBpm(value)
     $('double').disabled = bpm() > 200
     $('half').disabled = bpm() < 60
     dirty = true
@@ -262,17 +263,22 @@
   $('half').onclick = () => setBpm(bpm() / 2)
   function sizeTitle() { $('title').style.width = Math.max(5, $('title').value.length * 0.98 + 1) + 'ch' }
   $('title').oninput = () => { sizeTitle(); dirty = true }
+  // Auto-fitting the backing track can yield a ratio between slider steps.
+  // Keep it until the user actually changes the speed.
+  let exactSpeed = null
   function params() {
-    return { speed: +$('speed').value, semitones: +$('pitch').value, source: +$('source').value,
+    return { speed: exactSpeed ?? $('speed').valueAsNumber, semitones: +$('pitch').value, source: +$('source').value,
       tuning: +document.querySelector('[name=tuning]:checked').value }
   }
   function showParams() {
     const p = params()
-    $('speedText').textContent = p.speed.toFixed(2) + '×'
+    const digits = p.speed === +p.speed.toFixed(2) ? 2 : 4
+    $('speedText').textContent = p.speed.toFixed(digits) + '×'
     $('pitchText').textContent = (p.semitones > 0 ? '+' : '') + p.semitones + ' st'
     fill($('speed')); fill($('pitch'))
   }
-  $('speed').oninput = $('pitch').oninput = showParams
+  $('speed').oninput = () => { exactSpeed = null; showParams() }
+  $('pitch').oninput = showParams
   function select(t) {
     selected = t
     tracks.forEach(other => other.row.classList.toggle('current', other === t))
@@ -281,14 +287,15 @@
     $('selection').classList.toggle('active', !!t)
     $('selection').style.setProperty('--color', t?.color || colors[0])
     const p = t?.params || defaults()
+    exactSpeed = p.speed
     $('speed').value = p.speed
     $('pitch').value = p.semitones
     $('source').value = p.source
     document.querySelector('[name=tuning][value="' + p.tuning + '"]').checked = true
     $('offset').value = t?.offset ?? 0
-    showParams(); lab()
+    showParams(); lab(); tick()
   }
-  function row(t) {
+  function row(t, index) {
     const el = document.createElement('div')
     t.row = el
     el.className = 'track'
@@ -300,6 +307,12 @@
       '<label class="mix"><span>Pan</span><input type="range" min="-1" max="1" step=".01"><output></output></label></div>' +
       '<div class="lane"><canvas></canvas></div>'
     const find = s => el.querySelector(s)
+    const trackLabel = 'Pista ' + (index + 1) + ' · ' + t.name
+    find('.name').setAttribute('aria-label', trackLabel)
+    for (const action of ['.mute', '.solo', '.remove']) {
+      const button = find(action)
+      button.setAttribute('aria-label', button.title + ' · ' + trackLabel)
+    }
     find('.name span').textContent = t.name
     find('.name').title = t.name
     find('.name').onclick = () => select(t)
@@ -314,6 +327,7 @@
     }
     el.querySelectorAll('input').forEach((input, i) => {
       const key = i ? 'pan' : 'volume'
+      input.setAttribute('aria-label', (i ? 'Panorama' : 'Volumen') + ' · ' + trackLabel)
       input.value = t[key]
       const update = () => {
         const n = Math.round(+input.value * 100)
@@ -353,7 +367,7 @@
     return {
       name: name.slice(0, 72), buffer, original: buffer, params: defaults(),
       muted: false, solo: false, volume: 1, pan: 0, color: colors[index % colors.length],
-      offset: Math.round(offset * 100) / 100, result: null, notes: []
+      offset: roundOffset(offset), result: null, notes: []
     }
   }
   function check(list) {
@@ -370,6 +384,24 @@
       if (b.numberOfChannels <= 2) return b
     } catch { throw Error('No se pudo leer el audio. Prueba con un WAV PCM o un MP3 válido.') }
     throw Error('Usa archivos mono o estéreo.')
+  }
+  // The browser WAV decoder can rescale positive samples by 1/32767.
+  // Read validated EIZY01 PCM directly unless resampling is necessary.
+  async function restoreAudio(entry) {
+    const { audio, channels, sampleRate } = entry
+    const context = audioContext()
+    if (sampleRate !== context.sampleRate) return decode(audio)
+    const frames = (audio.size - 44) / (2 * channels)
+    if (frames > limits.track * sampleRate) throw Error('La pista supera los 10 minutos.')
+    const pcm = new DataView(await audio.slice(44).arrayBuffer())
+    const buffer = context.createBuffer(channels, frames, sampleRate)
+    for (let ch = 0; ch < channels; ch++) {
+      const samples = buffer.getChannelData(ch)
+      for (let i = 0; i < frames; i++) {
+        samples[i] = pcm.getInt16(2 * (i * channels + ch), true) / 32768
+      }
+    }
+    return buffer
   }
   function compute(action, buffer, ...params) {
     const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i).slice())
@@ -412,10 +444,10 @@
   $('apply').onclick = () => apply(params())
   $('reset').onclick = () => apply(defaults())
   $('offset').onchange = () => {
-    stop()
-    selected.offset = Math.max(0, Math.min(600, +$('offset').value || 0))
+    selected.offset = roundOffset(Math.max(0, Math.min(600, +$('offset').value || 0)))
     $('offset').value = selected.offset
-    dirty = true; layout()
+    stop() // Clamp the playhead to the new session duration.
+    dirty = true; lab(); layout()
   }
   async function analyze(t, sync) {
     job('Estimando tempo, tonalidad y acordes…')
@@ -484,7 +516,7 @@
       stop()
       const s = await formats.openSession(file), list = []
       for (const entry of s.tracks) {
-        const t = makeTrack(entry.name, await decode(entry.audio), entry.offset, list.length)
+        const t = makeTrack(entry.name, await restoreAudio(entry), entry.offset, list.length)
         for (const key of ['volume','pan','muted','solo']) t[key] = entry[key]
         await transform(t, entry.params, list)
         list.push(t)
@@ -562,11 +594,11 @@
     finally { $('record').disabled = false }
   }
 
-  function chip(text, time, offset) {
+  function chip(text, time) {
     const btn = document.createElement('button'), small = document.createElement('small')
     btn.textContent = text; small.textContent = clock(time)
     btn.append(small)
-    btn.onclick = () => seek(time + offset)
+    btn.onclick = () => seek(time)
     return btn
   }
   function lab() {
@@ -577,13 +609,13 @@
     $('useTempo').disabled = recording
     $('chords').replaceChildren()
     if (r) for (const chord of r.chords) {
-      chord.button = chip(chord.label, chord.start, selected.offset)
+      chord.button = chip(chord.label, chord.start + selected.offset)
       $('chords').append(chord.button)
     }
     $('analysisHint').textContent = r ? 'Estimación por ventanas. Pulsa un acorde para ir al fragmento. El guion indica señal insuficiente.' :
       'Selecciona una pista para estimar su tempo, tonalidad y acordes.'
     $('midi').disabled = $('xml').disabled = !notes.length || recording
-    $('detected').replaceChildren(...notes.slice(0, 160).map(n => chip(dsp.pitchName(n.midi), n.start, selected.offset)))
+    $('detected').replaceChildren(...notes.slice(0, 160).map(n => chip(dsp.pitchName(n.midi), n.start + selected.offset)))
     const count = notes.length ? notes.length + ' notas · Vista de las primeras ' + Math.min(notes.length,160) + '. ' : ''
     const basic = $('mode').value === 'basic'
     $('noteHint').textContent = count + (basic ? ai.basic ? 'Basic Pitch local. Revisa acordes y octavas.' :

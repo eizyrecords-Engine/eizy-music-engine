@@ -1,7 +1,7 @@
 # EIZY Studio · EIZY Music Engine
 
 [![Tests](https://github.com/eizyrecords-Engine/eizy-music-engine/actions/workflows/tests.yml/badge.svg)](https://github.com/eizyrecords-Engine/eizy-music-engine/actions/workflows/tests.yml)
-[Guía en español](docs/studio.md) · [Integración web](docs/studio.md#integrar-en-eizy-records) · [Python API](#python-toolkit) · [MIT](LICENSE)
+[Guía en español](docs/studio.md) · [Integración web](docs/studio.md#integrar-en-eizy-records) · [Diagnóstico automático](docs/diagnostico.md) · [Python API](#python-toolkit) · [MIT](LICENSE)
 
 Un estudio multipista para abrir grabaciones propias, practicar con una base, revisar la armonía y llevar el resultado a tu DAW. La interfaz y el procesamiento básico funcionan en el navegador. El proyecto también incluye una biblioteca de Python y conexiones opcionales a modelos locales.
 
@@ -46,6 +46,13 @@ from eizy_music_engine import equivalent_pulse, rescale_ticks
 assert equivalent_pulse(82) == 164
 assert rescale_ticks(480, 480, 960) == 960
 ```
+
+- `equivalent_pulse(bpm, factor=2)` accepts a positive, finite tempo. Use `0.5`, `1` or `2` to change how you count it. For instance, half of 165 BPM is 82.5 BPM.
+- `rescale_ticks(ticks, source_ppq, target_ppq)` takes a nonnegative integer position and positive integer resolutions in pulses per quarter note. Scale absolute positions before computing deltas to avoid cumulative rounding errors. Halfway values round to the even tick.
+- `clave_32(ppq=480)` returns five absolute positions across two bars. At very low resolutions, positions can coincide.
+- `chord_notes(root, quality="m7")` accepts integer MIDI roots from 0 through 116 for `maj7` or 117 for `7`, `m7` and `m7b5`. The full chord must fit in 0–127.
+
+Invalid inputs raise `ValueError`. Booleans are rejected even though Python treats them as integers.
 
 See [contributing](CONTRIBUTING.md) for JavaScript, browser and server tests, [roadmap](docs/roadmap.md) for open work and [community](docs/community.md) to get involved.
 
