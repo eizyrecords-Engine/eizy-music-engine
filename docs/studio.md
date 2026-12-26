@@ -15,15 +15,23 @@ Para trabajar sin servidor abre `studio/index.html` en un navegador reciente. Si
 5. **Guardar** descarga una sesión local con la extensión `.eizy`. **Abrir** restaura las pistas originales en PCM de 16 bits y sus parámetros. No hay guardado automático. El análisis y la transcripción se recalculan a pedido. Conserva tus originales de alta resolución.
 6. **Exportar WAV** renderiza las pistas audibles en estéreo a 44,1 kHz y 16 bits. Si el pico supera el máximo, reduce la ganancia global. **Descargar pista WAV** conserva solo el audio procesado de la pista, sin desplazamiento, panorama ni volumen del mezclador.
 
+### Recuperar una sesión
+
+Si aparece «Sesión EIZY dañada o incompatible», la sesión que tenías abierta sigue en memoria. Guárdala con otro nombre antes de volver a intentar la importación. Comprueba que la descarga terminó y busca otra copia del archivo si persiste el error.
+
+El formato `EIZY01` incluye metadatos y un WAV PCM de 16 bits por pista. Al abrirlo, Studio comprueba los tamaños y las cabeceras de todas las pistas antes de sustituir la mezcla. Estas comprobaciones detectan archivos truncados y cabeceras incoherentes. No detectan todos los cambios posibles en las muestras. Volver a guardar a la misma frecuencia de muestreo conserva los valores PCM de 16 bits ya guardados. La primera conversión desde un original de mayor resolución sí reduce la precisión.
+
 ## Tempo, tonalidad y transcripción
 
 - La detección de pulso usa flujo espectral y autocorrelación sobre los primeros 90 segundos. Puede confundir la mitad o el doble del tempo. El BPM de sesión y los botones **½** y **×2** cambian la referencia de exportación sin modificar el audio. El botón **Usar BPM detectados** permite adoptar otra lectura de manera explícita.
+- Puedes escribir de **30 a 400 BPM** y usar decimales. Si partes de 165 BPM, **½** muestra 82,5 y **×2** recupera 165. Los botones se desactivan cuando el resultado quedaría fuera del rango. El archivo `.eizy` conserva el pulso. MIDI lo expresa en microsegundos por negra y MusicXML indica el BPM de la sesión.
+- Los marcadores de acordes y notas muestran la posición dentro de la sesión. Si cambias **Inicio de pista** de 0 a 2 segundos, el marcador de una nota situada a los 3 segundos de la toma pasa a 5 segundos. Pulsa el marcador para comprobar la posición. Las exportaciones de MIDI y MusicXML siguen tomando como origen el inicio de la pista.
 - **Velocidad** cambia una pista. Para llevar una toma a un tempo real distinto divide BPM de destino entre BPM de origen. Si varias pistas deben seguir juntas, procesa todas con la misma proporción. La alineación fina de transitorios puede variar.
 - Los ajustes siempre parten del original. La transposición usa semitonos. El cambio de referencia aplica el cociente entre destino y origen. Una toma de 440 Hz llevada a 444 Hz se eleva unos 15,7 cents. El origen se indica manualmente. El algoritmo WSOLA y la interpolación pueden introducir artefactos, sobre todo con intervalos grandes.
 - El análisis tonal compara perfiles cromáticos. Los acordes se estiman en ventanas de dos pulsos desde el inicio, con etiquetas mayores o menores. El guion marca una ventana sin evidencia suficiente. Acordes extendidos, inversiones, síncopas y modulaciones pueden confundirse.
 - **Transcripción** en modo navegador funciona mejor con una voz o un instrumento solo. Estima una nota por instante y descarta segmentos menores de unos 80 ms. No intenta reconstruir material ausente. La vista muestra hasta 160 eventos y la exportación incluye todas las notas detectadas. Trabaja sobre la pista desde su propio inicio.
 - Abre el MIDI en FL Studio para revisar alturas y duraciones. El MIDI usa 480 PPQ y conserva el tiempo de cada evento. MusicXML crea un borrador en 4/4 cuantizado a semicorcheas, con silencios y ligaduras entre compases. Separa las notas superpuestas en voces. Revisa en MuseScore la métrica, las octavas, las alteraciones, los acordes y la digitación.
-- **Acompañamiento** carga la base de práctica o importa un archivo. Si añades la demo a una sesión entre 60 y 240 BPM puedes ajustar su velocidad. Para pedir una nueva base, copia la solicitud, úsala en ChatGPT con Sound e importa el WAV resultante. El estudio no transmite grabaciones a Sound.
+- **Acompañamiento** carga la base de práctica o importa un archivo. Si añades la demo a una sesión entre 60 y 240 BPM puedes ajustar su velocidad. Studio conserva la proporción exacta al cambiar la afinación o transponer. Por ejemplo, llevar la base de 120 a 82,5 BPM usa 0,6875×. Al mover manualmente el control de velocidad se aplican pasos de 0,01×. Para pedir una nueva base, copia la solicitud, úsala en ChatGPT con Sound e importa el WAV resultante. El estudio no transmite grabaciones a Sound.
 
 ## Modelos opcionales
 
