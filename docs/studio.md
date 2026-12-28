@@ -56,7 +56,15 @@ El modelo de clasificación usa 15 características de intervalos, registro y mo
 
 ### Escanear, guardar y compartir
 
-Para **Escanear**, usa PNG, JPG o WebP de hasta 16 MiB y una melodía impresa en clave de sol. Recorta la parte melódica hasta 384 notas. La lectura parte de 4/4. Comprueba la tonalidad, el compás, las figuras y las alturas. Añade los silencios, puntillos y alteraciones que falten y revisa las ligaduras. Pulsa **Rearmonizar y guardar**. Para varias voces o una edición precisa, usa MusicXML. La foto se procesa en el dispositivo.
+1. Abre **PDF o foto** o arrastra el archivo a Harmony. Admite PDF de hasta 32 MiB e imágenes PNG, JPG o WebP de hasta 16 MiB. Usa una partitura impresa con las cinco líneas completas y espacio para el cifrado.
+2. La lectura de fotos comienza al elegir el archivo. En PDF puedes usar **Escanear todo** en documentos de 2 a 24 páginas. También puedes girar una página, marcar un área o usar **Escanear página** y **Añadir página**. Hay un límite de 24 fragmentos y 1536 figuras por lectura. Si se omite una página al leer el documento, verás su número.
+3. Consulta **Figuras y ligaduras** y **Cifrado base**. El lector ubica los acordes por compás y pulso de negra, contando desde 1. Si quieres, ajusta una figura o un símbolo antes de pulsar **Abrir base y guardar**.
+4. Escucha **A · Base**. Se conserva la melodía transcrita y se genera un acompañamiento sostenido a partir de los acordes leídos. Elige uno de los siete métodos o pulsa **B · Arreglo** para comparar. Si el lector no encuentra cifrado, A solo toca la melodía y B indica que la armonía es estimada. Comprueba los cambios parciales, pues un acorde detectado se mantiene hasta el siguiente.
+5. **Ver original** permite comparar con la foto o el fragmento durante la sesión. **Revisar lectura** actualiza el mismo arreglo. Para conservar la partitura editable fuera del estudio, usa **MusicXML**.
+
+El reconocimiento se ejecuta en el navegador. PDF.js 6.5.438 está incluido bajo [licencia Apache 2.0](../studio/PDF-LICENSE.txt). En los PDF, el texto incrustado tiene prioridad por compás. Para imágenes, una red pequeña de 84 unidades entrenada con caracteres sintéticos clasifica los signos del cifrado. Las reglas de notación combinan los signos y los sitúan respecto al pentagrama. Las cinco líneas, cabezas, plicas, barras, silencios y curvas se analizan por geometría. Las prolongaciones reconocidas mantienen dos figuras escritas y un ataque al reproducir. El lector no aprende de los archivos del usuario.
+
+Se prioriza la melodía superior en clave de sol y se omiten los pentagramas identificados en clave de fa. La lectura es aproximada. La resolución, los acordes densos, los adornos, los cambios de sistema, los silencios, las ligaduras y las alteraciones pueden cambiar el resultado. Una curva entre sistemas no se reconoce automáticamente. Se propone un solo compás y un tempo inicial de 100 BPM. En MusicXML se conserva más información de la parte elegida.
 
 - Al importar o confirmar un escaneo se guarda una copia editable de la línea seleccionada, el cifrado y los ajustes musicales. Para guardar el ejercicio inicial usa **Biblioteca → Guardar arreglo**. Conserva el archivo original aparte.
 - Sin sesión se usa IndexedDB en el navegador. Borrar los datos del sitio elimina esas copias. Con sesión en la edición alojada, los nuevos arreglos van a la biblioteca privada de la cuenta. Para trasladar uno local, ábrelo desde **Guardados en este dispositivo** y usa **Guardar arreglo**.
@@ -64,7 +72,7 @@ Para **Escanear**, usa PNG, JPG o WebP de hasta 16 MiB y una melodía impresa en
 
 ### Alcance de la lectura
 
-- Hasta 8 MiB, 10 000 notas y 4096 negras por partitura. Cada render admite cinco minutos por canal, sujeto a la memoria del dispositivo y los límites de la sesión.
+- En MusicXML, MXL y MIDI, hasta 8 MiB, 10 000 notas y 4096 negras por partitura. Cada render admite cinco minutos por canal, sujeto a la memoria del dispositivo y los límites de la sesión.
 - Compás constante y tempo inicial. El lector sigue los compases escritos y no desarrolla las repeticiones. La vista utiliza notas en tono de concierto y enarmónicos simplificados. En pasajes MIDI densos, comprueba la duración y las alteraciones en un editor de partituras.
 - MusicXML mantiene los tiempos escritos de las tres partes e incluye indicaciones de swing. La reproducción del swing depende del editor. La afinación de referencia, los timbres, la percusión y los niveles se conservan en el audio. El diseño editorial, las indicaciones de ejecución y las voces descartadas del original no se reproducen.
 - La partitura se procesa en el navegador. El estudio incluye la fuente Bravura de Steinberg bajo SIL Open Font License 1.1, con su licencia en [Bravura-LICENSE.txt](../studio/Bravura-LICENSE.txt).
