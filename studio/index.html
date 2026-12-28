@@ -14,8 +14,13 @@
   <script defer src="harmony-model.js"></script>
   <script defer src="harmony-library.js"></script>
   <script defer src="harmony-scan.js"></script>
+  <script defer src="harmony-pdf.js"></script>
   <script defer src="harmony-import.js"></script>
   <script defer src="harmony-engine.js"></script>
+  <script defer src="harmony-symbols.js"></script>
+  <script defer src="harmony-chord-ocr.js"></script>
+  <script defer src="harmony-ties.js"></script>
+  <script defer src="harmony-reading.js"></script>
   <script defer src="harmony-comping.js"></script>
   <script defer src="harmony-instruments.js"></script>
   <script defer src="harmony-audio.js"></script>
@@ -170,13 +175,13 @@
         <div class="h-identity"><small>ATRIL <i></i> EIZY HARMONY</small><h1 id="h-title"></h1></div>
         <select id="h-part" aria-label="Parte de melodía" hidden></select>
         <div class="h-actions">
-          <button id="h-load" class="outline" data-icon="open" title="MusicXML, MXL, MIDI o imagen">Abrir partitura</button>
-          <button id="h-scan" class="outline" data-icon="scan" title="Arrastra una imagen o elige una foto">Escanear</button>
+          <button id="h-load" class="outline" data-icon="open" title="PDF, MusicXML, MXL, MIDI o imagen">Abrir partitura</button>
+          <button id="h-scan" class="outline" data-icon="scan" title="Escanear una foto o un PDF">PDF o foto</button>
           <button id="h-out" class="outline" data-icon="download" title="Descargar el arreglo en MusicXML">MusicXML</button>
           <button id="h-send" class="primary" data-icon="layers">A multipista</button>
         </div>
-        <input type="file" id="h-file" accept=".musicxml,.xml,.mxl,.mid,.midi,image/png,image/jpeg,image/webp" hidden>
-        <input type="file" id="h-image" accept="image/png,image/jpeg,image/webp" hidden>
+        <input type="file" id="h-file" accept=".musicxml,.xml,.mxl,.mid,.midi,.pdf,application/pdf,image/png,image/jpeg,image/webp" hidden>
+        <input type="file" id="h-image" accept=".pdf,application/pdf,image/png,image/jpeg,image/webp" hidden>
       </div>
       <div class="h-controls panel" role="group" aria-label="Transporte de Harmony">
         <div class="row">
@@ -208,6 +213,9 @@
               <button id="h-a" aria-pressed="false">A · Base</button>
               <button id="h-b" aria-pressed="true">B · Arreglo</button>
             </div>
+          </div>
+          <div id="h-reading" hidden>
+            <span id="h-origin"></span><button id="h-base-score" class="outline" data-icon="book">Ver original</button>
           </div>
           <div class="h-ensemble">
             <label>Comping<select id="h-comp" aria-label="Ritmo del piano">
@@ -260,7 +268,7 @@
         <span id="h-message" role="status"></span><a class="sample-credit" href="AUDIO-CREDITS.txt" target="_blank" rel="noopener">Instrumentos</a><div class="grow"></div>
         <details id="h-warnings" hidden><summary id="h-summary"></summary><ul id="h-list"></ul></details>
       </footer>
-      <div id="h-drop-tip">Suelta tu partitura aquí</div>
+      <div id="h-drop-tip">Suelta tu PDF, imagen o partitura aquí</div>
       <dialog id="h-lesson">
         <div class="panel-title"><span data-icon="book"></span> Taller de jazz <div class="grow"></div><button class="square" aria-label="Cerrar" data-dismiss data-icon="x"></button></div>
         <div class="inside"><small id="h-where"></small><h2 id="h-change"></h2>
@@ -274,21 +282,65 @@
       <dialog id="h-photo">
         <div class="panel-title">Escanear partitura<div class="grow"></div><button class="square" aria-label="Cerrar" data-icon="x" data-dismiss></button></div>
         <div class="inside">
-          <button id="h-pick" class="photo-drop" data-icon="scan">Elegir foto o arrastrar imagen</button>
-          <p>Recorta una melodía impresa en clave de sol. Usa una foto recta y nítida en PNG, JPG o WebP de hasta 16 MB.</p>
-          <p>El lector estima alturas y duraciones en 4/4. Revisa las alteraciones, los silencios y el ritmo antes de rearmonizar. La imagen se procesa en tu dispositivo.</p>
+          <div id="h-choose-scan">
+            <button id="h-pick" class="photo-drop" data-icon="scan">Elegir un PDF o una foto</button>
+            <p>También puedes arrastrar el archivo aquí. Admite PDF de hasta 32 MB e imágenes PNG, JPG o WebP de hasta 16 MB.</p>
+            <p>Usa una melodía impresa en clave de sol. En piano se prioriza la voz superior. El lector busca notas, figuras, ligaduras y acordes en tu dispositivo.</p>
+          </div>
+          <section id="h-pdf-box" aria-label="Seleccionar fragmento del PDF" hidden>
+            <div class="pdf-meta"><span>PDF</span><strong id="h-pdf-title"></strong><button id="h-pdf-replace" class="outline">Cambiar</button></div>
+            <div class="pdf-pages">
+              <button class="outline" id="h-pdf-prev" aria-label="Página anterior">Anterior</button>
+              <label><input id="h-pdf-page" type="number" value="1" min="1" inputmode="numeric" aria-label="Página del PDF"> de <span id="h-pdf-pages">1</span></label>
+              <button class="outline" id="h-pdf-next" aria-label="Página siguiente">Siguiente</button>
+            </div>
+            <div id="h-pdf-stage">
+              <div id="h-pdf-paper" class="night">
+                <canvas id="h-pdf-preview" aria-label="Vista previa de la página seleccionada"></canvas>
+                <div id="h-pdf-region" hidden></div>
+              </div>
+            </div>
+            <div class="pdf-toolbar">
+              <button class="outline" id="h-pdf-rotate">Girar 90°</button>
+              <button class="outline" id="h-pdf-full">Página completa</button>
+              <button class="outline" id="h-pdf-contrast" aria-pressed="true">Modo oscuro</button>
+            </div>
+            <p id="h-pdf-hint">Arrastra sobre la melodía para recortarla o escanea toda la página. Incluye las cinco líneas y deja un margen.</p>
+            <div class="pdf-cta"><button id="h-pdf-back" class="outline" hidden>Volver</button><button id="h-pdf-all" class="outline" hidden>Escanear todo</button><button id="h-pdf-read" class="primary" data-icon="scan" disabled><span id="h-pdf-action">Escanear página</span></button></div>
+          </section>
           <p id="h-scan-state" role="status"></p>
         </div>
       </dialog>
       <dialog id="h-review">
-        <div class="panel-title">Revisar lectura<div class="grow"></div><button data-dismiss data-icon="x" class="square" aria-label="Cancelar"></button></div>
+        <div class="panel-title">Lectura automática<div class="grow"></div><button data-dismiss data-icon="x" class="square" aria-label="Cancelar"></button></div>
         <div class="inside">
+          <div class="pdf-fragments" id="h-pdf-fragments" hidden>
+            <label>Vista original <select id="h-pdf-part" aria-label="Fragmento de referencia"></select></label>
+            <button id="h-pdf-more" class="outline" data-icon="plus">Añadir página</button>
+          </div>
           <img id="h-source" alt="Partitura que estás revisando">
-          <p id="h-detected"></p>
+          <p id="h-detected"></p><p id="h-skipped" role="status" hidden></p>
           <div class="review-tools"><label>Tonalidad<select id="h-scan-key"></select></label><label>Compás<select id="h-scan-time"><option>4/4</option><option>3/4</option><option>2/4</option><option>6/8</option></select></label><button id="h-add" data-icon="plus">Nota</button></div>
+          <div class="review-tabs" role="group" aria-label="Revisar transcripción">
+            <button id="h-notes-tab" aria-pressed="true">Figuras y ligaduras</button>
+            <button id="h-chart-tab" aria-pressed="false">Cifrado base</button>
+          </div>
+          <div id="h-reading-chart" hidden>
+            <p id="h-chart-report"></p>
+            <div id="h-chart-items"></div>
+            <button id="h-add-change" data-icon="plus">Añadir acorde</button>
+          </div>
           <div id="h-notes"></div>
           <p id="h-check" role="status"></p>
-          <div class="dialog-actions"><button data-dismiss>Cancelar</button><button id="h-apply" class="primary">Rearmonizar y guardar</button></div>
+          <div class="dialog-actions"><button data-dismiss>Cancelar</button><button id="h-apply" class="primary">Abrir base y guardar</button></div>
+        </div>
+      </dialog>
+      <dialog id="h-reference">
+        <div class="panel-title">Partitura base<div class="grow"></div><button data-dismiss data-icon="x" class="square" aria-label="Cerrar"></button></div>
+        <div class="inside"><div id="h-reference-tabs"></div>
+          <div id="h-original-view"><img id="h-original-page" alt="Página o fragmento original del escaneo"></div>
+          <p>Esta imagen solo está disponible en la sesión de lectura. Tu biblioteca conserva la música transcrita.</p>
+          <div class="dialog-actions"><button id="h-revise" class="outline">Revisar lectura</button><button data-dismiss class="primary">Volver</button></div>
         </div>
       </dialog>
       <dialog id="h-personal">
@@ -335,7 +387,7 @@
     <div class="panel-title">Guía de EIZY Studio<div class="grow"></div><button id="close" class="square" data-icon="x" aria-label="Cerrar"></button></div>
     <div class="inside">
       <h3>EIZY Harmony</h3>
-      <p>Arrastra una imagen de una melodía impresa y corrige la lectura, abre una partitura MusicXML, MXL o MIDI, o envía una transcripción desde Multipista. Elige la parte que lleva la melodía. Si faltan acordes, revisa el cifrado estimado con «Editar base».</p>
+      <p>Arrastra un PDF o una imagen de una melodía impresa y corrige la lectura, abre una partitura MusicXML, MXL o MIDI, o envía una transcripción desde Multipista. Elige la parte que lleva la melodía. Si faltan acordes, revisa el cifrado estimado con «Editar base».</p>
       <p>Alterna A y B para comparar en el mismo punto. Pulsa un acorde para oír desde ahí. Usa M para silenciar o S para aislar. MusicXML conserva las notas del arreglo. «A multipista» añade el audio al inicio de la sesión y permite guardar la mezcla en .eizy.</p>
       <p>Las lecturas nuevas se guardan en privado en Biblioteca. Con sesión iniciada se guardan en tu cuenta. Sin sesión, solo en este navegador. Para compartir una versión concreta, pulsa Publicar en tu biblioteca.</p>
       <h3>Tu primera mezcla</h3>

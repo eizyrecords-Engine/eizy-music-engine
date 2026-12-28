@@ -111,6 +111,9 @@
       $('styles').append(button)
       $('mobile-style').add(new Option(pad(i+1)+' · '+titles[i]+' ('+name+')',i))
     })
+    const prompt=new Option('A · Base    /    Elegir rearmonización','')
+    prompt.disabled=prompt.hidden=true
+    $('mobile-style').add(prompt)
     $('mobile-style').onchange = () => { choose(+$('mobile-style').value); library.save() }
     function choose(i, useBase = false, edit=null) {
       try {
@@ -132,9 +135,19 @@
         originalTake=arrangement
         voiceArrangement()
         styles.forEach((_,j) => press('style-'+j, j===selected && !compare))
-        $('mobile-style').value = selected
+        $('mobile-style').value = compare&&score.reading?'':selected
         $('method').textContent = compare ? 'A · Cifrado base' : 'B · Método '+pad(i+1)
         $('about').textContent = compare ? 'Escucha la armonía de partida. Pulsa B para volver al arreglo.' : styles[i][2]
+        $('reading').hidden=!score.reading
+        $('base-score').hidden=!references.length
+        document.querySelector('#harmony .h-ensemble').hidden=!!score.reading&&compare
+        if(score.reading){
+          const count=score.chords.length
+          const label=score.reading==='reviewed'?'Cifrado revisado':'Cifrado leído'
+          $('origin').textContent=count?label+' · '+count+(count===1?' acorde':' acordes'):
+            compare?'Solo melodía · No se leyó cifrado':'Arreglo sobre cifrado estimado'
+          if(compare)$('about').textContent=count?'Melodía leída con acompañamiento generado sobre el cifrado base. Elige un método para comparar.':'No se detectaron acordes escritos. Elige B para escuchar una propuesta.'
+        }
         press('a',compare)
         press('b',!compare)
         const warnings = [...new Set([...score.warnings, ...base.warnings, ...take.warnings])]
@@ -152,6 +165,7 @@
     $('b').onclick = () => {choose(selected);library.save()}
     function voiceArrangement(){
       const opts=options()
+      if(compare&&score.reading)Object.assign(opts,{comp:'held',hand:'atril',bassMode:'hold'})
       take=comping.play(score,originalTake,{...opts,style:compare?'base':styles[selected][0]})
       const swung=notes=>audio.phrase({notes,pickup:score.pickup,beats:score.beats,meter:score.meter},take.swing)
       performedPiano=swung(take.piano)
@@ -256,20 +270,22 @@
     function ready() {
       const form=take.swing>50?'Swing '+take.swing+' %':take.feel==='held'?'Sostenido':'Recto'
       message(bars.length+' compases · '+score.notes.length+' notas · '+form+
-        (score.chords.length ? '' : ' · Cifrado estimado · Revisa la base')+
+        (score.chords.length||compare&&score.reading ? '' : ' · Cifrado estimado · Revisa la base')+
         (take.fallback?' · '+take.fallback+' posiciones cerradas por registro':''))
       update(false)
     }
-    function load(next, source, at = 0) {
-      const initial = engine.arrange(next,'base')
+    function load(next, source, at = 0, pages=[]) {
+      const initial = root.EizyReading.base(next)
       if (!initial.chords.length) throw Error('No hay suficientes acordes para el arreglo.')
       pause()
+      for(const page of references)if(!pages.includes(page))URL.revokeObjectURL(page.url)
+      references=pages
       score = next
       frozen=null
       original = next.chords
       base = initial
       file = source
-      library.set()
+      if(!revising)library.set()
       offset = at
       octave = 0
       press('oct',false)
@@ -283,15 +299,23 @@
       $('part').hidden = !file || score.parts.length<2
       $('part').replaceChildren(...score.parts.map((p,i) => new Option(p,i)))
       $('part').value = score.partIndex||0
-      choose(selected)
+      choose(selected,!!next.reading)
       ready()
     }
     async function read(source, index=0) {
-      if (!source || sending || $('review').open) return
+      if (!source || sending || $('review').open || addingPage) return
       pause()
       const id = ++loading
       message('Leyendo partitura…')
       try {
+        pdf.clear()
+        if(root.EizyPDF.supports(source)){
+          $('scan-state').textContent='Abriendo el PDF en tu dispositivo…'
+          if(!$('photo').open)$('photo').showModal()
+          await pdf.open(source)
+          if(id===loading)ready()
+          return
+        }
         if(root.EizyScan.supports(source)){
           $('scan-state').textContent='Leyendo el pentagrama…'
           if(!$('photo').open)$('photo').showModal()
@@ -300,8 +324,8 @@
           else ready()
           return
         }
-        if($('photo').open)$('photo').close()
         const next = await root.EizyHarmonyImport.read(source,index)
+        if(id===loading&&$('photo').open)$('photo').close()
         if (id===loading) { load(next,source); library.start() }
       } catch (err) {
         if (id!==loading) return
@@ -333,7 +357,8 @@
     $('name').oninput = () => $('name').setCustomValidity('')
     function changeChords(chords) {
       const next = { ...score, chords }
-      base = engine.arrange(next,'base')
+      if(score.reading)next.reading=chords.length?'reviewed':'empty'
+      base = root.EizyReading.base(next)
       score = next
       frozen=null
       choose(selected,compare)
@@ -517,10 +542,10 @@
       pause,openPanel,warning:warn,
       capture(){
         if(!score)return
-        const {title,key,meter,beats,barBeats,notes,chords,pickup}=score
+        const {title,key,meter,beats,barBeats,notes,chords,pickup,written,reading}=score
         const settings={method:selected,base:compare,octave,hands:frozen?.hands}
         for(const k of ['swing','tune','groove','clave','instrument','hand','comp','bassMode'])settings[k]=$(k).value
-        return {score:{title,key,meter,beats,barBeats,notes,chords,pickup,bpm:tempo($('bpm').value),parts:[],warnings:[]},settings}
+        return {score:{title,key,meter,beats,barBeats,notes,chords,pickup,written,reading,bpm:tempo($('bpm').value),parts:[],warnings:[]},settings}
       },
       restore({score:stored,settings}){
         ++loading
@@ -628,11 +653,41 @@
     }
     $('learn').onclick=()=>rate(1)
     $('again').onclick=()=>rate(-1)
-    $('scan').onclick=()=>{pause();$('scan-state').textContent='';$('photo').showModal()}
+    $('scan').onclick=()=>{pause();pdf.clear();$('scan-state').textContent='';$('photo').showModal()}
     $('pick').onclick=()=>$('image').click()
     $('image').onchange=e=>{read(e.target.files[0]);e.target.value=''}
-    let candidate,srcURL
-    const scanKey=$('scan-key'),durations=[[.25,'Semicorchea'],[.5,'Corchea'],[.75,'Corchea con punto'],[1,'Negra'],[1.5,'Negra con punto'],[2,'Blanca'],[3,'Blanca con punto'],[4,'Redonda']]
+    let candidate,addingPage=false,references=[],revising=false,chartEdited=false
+    const clips=[]
+    const pdf=root.EizyPDF.mount({
+      notice:msg=>{ $('scan-state').textContent=msg },
+      found:review,
+      batch(results,skipped){
+        for(const [index,item] of results.entries()){
+          addingPage=index>0
+          review(item.suggestion,item.image,item.number)
+        }
+        if(skipped.length){
+          const warning='Páginas sin lectura · '+skipped.join(', ')
+          candidate.warnings.push(warning)
+          $('skipped').hidden=false
+          $('skipped').textContent=warning
+        }
+      }
+    })
+    $('pdf-replace').onclick=()=>$('image').click()
+    $('pdf-part').onchange=()=>{ $('source').src=clips[+$('pdf-part').value].url }
+    function resumeReview(){
+      addingPage=false
+      $('scan-state').textContent=''
+      if(!$('review').open)$('review').showModal()
+    }
+    $('pdf-more').onclick=()=>{
+      addingPage=true
+      $('review').close()
+      pdf.more()
+    }
+    $('pdf-back').onclick=resumeReview
+    const scanKey=$('scan-key'),durations=[[.125,'Fusa'],[1/6,'Semicorchea de tresillo'],[.1875,'Fusa con punto'],[.25,'Semicorchea'],[1/3,'Corchea de tresillo'],[.375,'Semicorchea con punto'],[2/3,'Negra de tresillo'],[4/3,'Blanca de tresillo'],[.5,'Corchea'],[.75,'Corchea con punto'],[1,'Negra'],[1.5,'Negra con punto'],[2,'Blanca'],[3,'Blanca con punto'],[4,'Redonda']]
     for(const key of 'C Db D Eb E F F# G Ab A Bb B'.split(' ')){
       scanKey.add(new Option(key,key));scanKey.add(new Option(key+'m',key+'m'))
     }
@@ -640,56 +695,189 @@
       const row=el('div',''),pitch=el('select',''),duration=el('select','')
       pitch.setAttribute('aria-label','Altura');duration.setAttribute('aria-label','Figura')
       pitch.add(new Option('Silencio','rest'))
-      for(let i=36;i<=96;i++) pitch.add(new Option(notation.pitch(i,'C').label,i))
-      pitch.value=note.midi
+      for(let i=Math.min(36,note.midi??36);i<=Math.max(96,note.midi??96);i++) pitch.add(new Option(notation.pitch(i,'C').label,i))
+      pitch.value=note.midi??'rest'
       for(const [d,label] of durations)duration.add(new Option(label,d))
+      if(!durations.some(([d])=>d===note.dur))duration.add(new Option(+note.dur.toFixed(4)+' pulsos',note.dur))
       duration.value=note.dur
+      const tie=el('select','')
+      tie.setAttribute('aria-label','Ligadura')
+      for(const [id,label] of [['','Sin ligar'],['tie','Prolongar'],['start','Inicio de frase'],['end','Fin de frase'],['both','Fin e inicio']])
+        tie.add(new Option(label,id))
+      tie.value=note.tie?'tie':note.slurStart?(note.slurEnd?'both':'start'):note.slurEnd?'end':''
+      const toggle=()=>{tie.disabled=pitch.value==='rest';if(tie.disabled)tie.value=''}
+      pitch.onchange=toggle
+      toggle()
+      if(note.inferred){row.className='h-estimate';row.title='Silencio estimado para completar el compás'}
       const plus=el('button','+'),del=el('button','×')
       plus.setAttribute('aria-label','Insertar nota después')
       del.setAttribute('aria-label','Quitar nota')
       plus.onclick=()=>noteRow({midi:60,dur:1},row)
       del.onclick=()=>row.remove()
-      row.append(pitch,duration,plus,del)
+      row.append(pitch,duration,tie,plus,del)
       if(after)after.after(row)
       else $('notes').append(row)
     }
     $('add').onclick=()=>{noteRow({midi:60,dur:1});$('notes').lastChild.scrollIntoView({block:'nearest'})}
-    $('photo').addEventListener('cancel',()=>{++loading;ready()})
-    $('review').onclose=()=>{
-      if(srcURL)URL.revokeObjectURL(srcURL)
-      $('source').removeAttribute('src')
-      $('notes').replaceChildren()
-      candidate=null;ready()
+    function tab(chart){
+      $('reading-chart').hidden=!chart
+      $('notes').hidden=$('add').hidden=chart
+      press('notes-tab',!chart)
+      press('chart-tab',chart)
     }
-    function review(next,source){
-      if(next.notes.length>384)throw Error('Recorta la foto a un fragmento de hasta 384 notas.')
-      candidate=next
-      $('photo').close()
-      $('detected').textContent=next.notes.length+(next.notes.length===1?' nota · ':' notas · ')+next.scan.staves+(next.scan.staves===1?' pentagrama':' pentagramas')+'. Comprueba alturas y figuras. Añade los silencios que falten.'
-      $('source').src=srcURL=URL.createObjectURL(source)
-      $('check').textContent=''
-      $('scan-time').value='4/4'
-      if(!Array.from(scanKey.options).some(o=>o.value===next.key))scanKey.add(new Option(next.key,next.key))
-      scanKey.value=next.key
-      $('notes').replaceChildren()
-      for(const n of next.notes)noteRow(n)
-      $('review').showModal()
+    $('notes-tab').onclick=()=>tab(false)
+    $('chart-tab').onclick=()=>tab(true)
+    const barSize=()=>{
+      const [n,d]=$('scan-time').value.split('/').map(Number)
+      return n*4/d
+    }
+    function position(row,at){
+      const bar=barSize(),index=Math.floor((at+.00001)/bar)
+      row.children[1].value=index+1
+      row.children[2].value=+(at-index*bar+1).toFixed(6)
+      row.dataset.at=at
+    }
+    function chordRow(chord){
+      const row=el('div','')
+      for(const label of ['Acorde','Compás','Pulso de negra']){
+        const input=el('input','')
+        input.setAttribute('aria-label',label)
+        if(label==='Acorde'){
+          input.value=chord.name
+          input.maxLength=48
+          input.placeholder='Ej. Dm7'
+          input.autocapitalize='off'
+          input.spellcheck=false
+        }else{
+          input.type='number';input.min=1
+          input.step=label==='Compás'?'1':'any'
+        }
+        row.append(input)
+      }
+      position(row,chord.at)
+      row.oninput=()=>{
+        chartEdited=true
+        row.dataset.at=(+row.children[1].value-1)*barSize()+Number(row.children[2].value)-1
+      }
+      const del=el('button','×')
+      del.setAttribute('aria-label','Quitar acorde')
+      del.onclick=()=>{row.remove();chartEdited=true}
+      row.append(del)
+      $('chart-items').append(row)
+    }
+    $('scan-time').onchange=()=>{
+      for(const row of $('chart-items').children)position(row,+row.dataset.at)
+    }
+    $('add-change').onclick=()=>{
+      chartEdited=true
+      const last=$('chart-items').lastElementChild
+      chordRow({name:'',at:last?+last.dataset.at+barSize():0})
+      $('chart-items').lastElementChild.firstElementChild.focus()
+    }
+    const figures=()=>[...$('notes').children].map(row=>{
+      const [pitch,duration,link]=row.querySelectorAll('select')
+      const kind=link.value
+      return {midi:pitch.value==='rest'?null:+pitch.value,dur:+duration.value,tie:kind==='tie',
+        slurStart:kind==='start'||kind==='both',slurEnd:kind==='end'||kind==='both'}
+    })
+    $('photo').onclose=()=>{
+      if($('photo').open)return
+      ++loading
+      if(addingPage){
+        $('photo').showModal()
+        resumeReview()
+      }else pdf.clear()
+      ready()
+    }
+    $('review').onclose=()=>{
+      if(addingPage||$('review').open)return
+      if($('photo').open)$('photo').close()
+      for(const clip of clips)if(!references.includes(clip))URL.revokeObjectURL(clip.url)
+      clips.length=0
+      $('source').removeAttribute('src')
+      $('original-page').removeAttribute('src')
+      for(const id of ['pdf-part','notes','chart-items'])$(id).replaceChildren()
+      candidate=null;revising=false;ready()
+    }
+    function review(next,source,pageNumber){
+      const fromPDF=pageNumber!=null, events=next.scan?.events||next.written||next.notes
+      const count=events.length+$('notes').childElementCount
+      if(count>1536||clips.length>=24)throw Error('El límite por arreglo es de 1536 figuras y 24 fragmentos. Recorta la melodía o guárdala en partes.')
+      const info=revising?{marks:next.chords,source:next.reading}:root.EizyReading.detect(next)
+      if(!addingPage){
+        candidate={title:next.title,parts:[],partIndex:0,pickup:0,bpm:next.bpm,warnings:[...next.warnings],reading:info.source}
+        chartEdited=false
+        $('skipped').hidden=true
+        if(!fromPDF&&$('photo').open)$('photo').close()
+        $('check').textContent=''
+        if(!Array.from($('scan-time').options).some(o=>o.value===next.meter))$('scan-time').add(new Option(next.meter,next.meter))
+        $('scan-time').value=next.meter||'4/4'
+        if(!Array.from(scanKey.options).some(o=>o.value===next.key))scanKey.add(new Option(next.key,next.key))
+        scanKey.value=next.key
+        $('notes').replaceChildren()
+        $('chart-items').replaceChildren()
+      }else{
+        if(info.source!=='empty'&&candidate.reading!==info.source)candidate.reading=candidate.reading==='empty'?info.source:'mixed'
+        candidate.warnings=[...new Set([...candidate.warnings,...next.warnings])]
+        if(next.meter!==$('scan-time').value)candidate.warnings.push('Hay compases diferentes. Esta lectura usa un solo compás para todas las páginas.')
+      }
+      if(revising)clips.push(...references)
+      else clips.push({url:URL.createObjectURL(source),pageNumber})
+      $('source').src=clips.at(-1).url
+      $('pdf-fragments').hidden=!fromPDF&&clips.length===1
+      $('pdf-more').hidden=revising
+      $('pdf-part').replaceChildren(...clips.map((clip,i)=>new Option((i+1)+' · Pág. '+clip.pageNumber,i)))
+      $('pdf-part').value=clips.length-1
+      if(fromPDF)candidate.title=next.title+' · pág. '+[...new Set(clips.map(c=>c.pageNumber))].join(', ')
+      const first=$('notes').childElementCount,offset=figures().reduce((a,n)=>a+n.dur,0)
+      for(const n of events)noteRow(n)
+      for(const c of info.marks)chordRow({...c,at:c.at+offset})
+      const rows=figures(),nChords=$('chart-items').childElementCount
+      $('detected').textContent=rows.filter(n=>n.midi!=null).length+' notas · '+rows.filter(n=>n.midi==null).length+' silencios · '+
+        rows.filter(n=>n.tie||n.slurStart).length+' ligaduras · '+nChords+' acordes'+
+        (candidate.warnings.some(w=>w.includes('clave de fa'))?' · Solo voz superior':'')+
+        (rows.some(n=>n.midi===null)&&candidate.warnings.some(w=>w.includes('añadieron silencios'))?' · Silencios estimados en rosa':'')
+      $('chart-report').textContent=nChords?'Acorde · Compás · Pulso de negra. El primer pulso es 1.':
+        'Sin cifrado legible. A conserva la melodía sola. B puede estimar la armonía.'
+      $('apply').textContent=revising?'Actualizar base':'Abrir base y guardar'
+      tab(false)
+      resumeReview()
+      if($('notes').children[first])$('notes').scrollTop=$('notes').children[first].offsetTop-$('notes').children[0].offsetTop
+    }
+    $('base-score').onclick=()=>{
+      pause()
+      $('reference-tabs').replaceChildren()
+      for(const [i,clip] of references.entries()){
+        const b=el('button',clip.pageNumber?'Pág. '+clip.pageNumber+' · '+(i+1):'Foto original')
+        b.onclick=()=>{
+          $('original-page').src=clip.url
+          for(const btn of $('reference-tabs').children)btn.setAttribute('aria-pressed',b===btn)
+        }
+        $('reference-tabs').append(b)
+      }
+      $('reference-tabs').firstChild.click()
+      $('reference').showModal()
+    }
+    $('revise').onclick=()=>{
+      $('reference').close()
+      revising=true
+      review(score)
     }
     $('apply').onclick=()=>{
-      let at=0
-      const notes=[]
-      for(const row of $('notes').children){
-        const [pitch,duration]=row.querySelectorAll('select')
-        if(!pitch.value||!duration.value)return $('check').textContent='Revisa las notas sin altura o duración.'
-        const dur=+duration.value
-        if(pitch.value!=='rest')notes.push({midi:+pitch.value,at,dur})
-        at+=dur
-      }
-      if(!notes.length||at>4096)return $('check').textContent='Revisa el número de notas.'
-      const meter=$('scan-time').value,[u,d]=meter.split('/').map(Number),barBeats=u*4/d
       try{
-        load({...candidate,meter,barBeats,key:scanKey.value,notes,beats:Math.ceil(at/barBeats)*barBeats},null)
-        $('review').close();library.start()
+        if($('notes').childElementCount>1536)throw Error('El límite es de 1536 figuras por arreglo.')
+        const marks=[...$('chart-items').children].map(row=>{
+          const [name,measure,beat]=row.querySelectorAll('input')
+          if(!Number.isInteger(+measure.value)||+measure.value<1||+beat.value<1||+beat.value>=barSize()+1)
+            throw Error('Revisa el compás y el pulso de '+name.value+'.')
+          return {name:name.value,at:+row.dataset.at}
+        })
+        const result=root.EizyReading.assemble(figures(),marks,$('scan-time').value)
+        const reading=!marks.length?'empty':chartEdited?'reviewed':candidate.reading
+        load({...candidate,...result,reading,key:scanKey.value},null,0,clips.slice())
+        $('review').close()
+        if(revising)library.save(true)
+        else library.start()
       }catch(error){$('check').textContent=error.message}
     }
 
@@ -713,7 +901,7 @@
     }
     return {
       pause() { ++loading; pause(); cached=null },
-      accepts:f=>root.EizyScan.supports(f)||/\.(midi?|musicxml|mxl|xml)$/i.test(f.name),
+      accepts:f=>root.EizyPDF.supports(f)||root.EizyScan.supports(f)||/\.(midi?|musicxml|mxl|xml)$/i.test(f.name),
       import:read,
       show() {
         if (!score) load(study(),null)

@@ -51,6 +51,41 @@
     }
     return key
   }
+  // The selected top line is the performance. Retain the written pieces
+  // of each selected attack (including its genuine tie chain) independently.
+  // Chord members and rests in simultaneous lower voices must not add time.
+  function notationOf(figures,selected,melody) {
+    const written=[],slurs=new Map()
+    let cursor=0,voice=0
+    const rests=[]
+    for(const f of figures){
+      if(f.midi==null){rests.push(f);continue}
+      const owner=selected.get(f.owner)
+      if(!owner || f.at>=owner.at+owner.dur-EPS)continue
+      const n={at:round(f.at),dur:round(Math.min(f.dur,owner.at+owner.dur-f.at)),midi:f.midi}
+      if(n.dur<=EPS)continue
+      if(f.at>owner.at+EPS && written.at(-1)?.midi===n.midi &&
+        Math.abs(cursor-f.at)<EPS)written.at(-1).tie=true
+      for(const mark of f.links){
+        const k=f.channel+'.'+mark.number
+        if(mark.type==='stop'){
+          const first=slurs.get(k)
+          if(first && first!==n){first.slurStart=true;n.slurEnd=true}
+          slurs.delete(k)
+        }else if(mark.type==='start')slurs.set(k,n)
+      }
+      cursor=n.at+n.dur
+      written.push(n)
+    }
+    cursor=0
+    for(const f of rests) {
+      while(voice<melody.length && melody[voice].at+melody[voice].dur<=f.at+EPS)voice++
+      if(f.at<cursor-EPS || melody[voice]?.at<f.at+f.dur-EPS)continue
+      written.push({at:round(f.at),dur:round(f.dur),midi:null})
+      cursor=f.at+f.dur
+    }
+    return written.sort((a,b)=>a.at-b.at)
+  }
   function finish(score) {
     const { notes, warnings } = score
     check(notes.length, 'Esta parte no tiene notas con altura. Elige una parte melódica.')
@@ -64,7 +99,7 @@
     check(Math.ceil(score.beats / score.barBeats) <= 8192, 'Reduce el número de compases.')
     // Prefer the top note on simultaneous attacks. Do not split a sustained
     // upper voice when the accompaniment moves below it.
-    const melody = []
+    const melody = [], selected = new Map()
     notes.sort((a, b) => a.at - b.at || b.midi - a.midi || b.dur - a.dur)
     for (const n of notes) {
       const prev = melody.at(-1)
@@ -74,8 +109,14 @@
         prev.dur = round(n.at - prev.at)
       }
       melody.push({ at: round(n.at), dur: round(n.dur), midi: n.midi })
+      if(score.figures)selected.set(n,melody.at(-1))
     }
     score.notes = melody
+    if(score.figures){
+      score.figures.sort((a,b)=>a.at-b.at||b.dur-a.dur)
+      score.written=notationOf(score.figures,selected,melody)
+      delete score.figures
+    }
     if (!score.key) {
       score.key = estimatedKey(melody)
       warnings.add('Tonalidad estimada a partir de la melodía. Confírmala antes de tocar.')
@@ -258,6 +299,7 @@
   function readPart(part, score, chordsOnly = false) {
     let divisions = 1, shift = 0, start = 0
     const ties = new Map()
+    if(!chordsOnly)score.figures=[]
     const measures = all(part, 'measure')
     const starts = []
     for (const [i, measure] of measures.entries()) {
@@ -308,7 +350,8 @@
           const note = one(el, 'pitch')
           if (note && !chordsOnly) {
             const midi = pitch(note, '', shift, score)
-            const key = [text(el, 'voice'), text(el, 'staff'), midi].join('.')
+            const channel=[text(el, 'voice')||'1', text(el, 'staff')||'1'].join('.')
+            const key = channel+'.'+midi
             const links = [...all(el, 'tie'), ...all(one(el, 'notations'), 'tied')].map(t => t.getAttribute('type'))
             const at = start + attack
             let n = ties.get(key)
@@ -318,8 +361,14 @@
               n = { at, dur, midi }
               score.notes.push(n)
             }
+            const arcs=all(el,'notations').flatMap(part=>all(part,'slur')).map(mark=>({
+              type:mark.getAttribute('type'),number:mark.getAttribute('number')||'1'
+            }))
+            score.figures.push({at,dur,midi,owner:n,channel,links:arcs})
             if (links.includes('start') || links.includes('continue')) ties.set(key, n)
             else ties.delete(key)
+          }else if(!chordsOnly && one(el,'rest')){
+            score.figures.push({at:start+attack,dur,midi:null})
           }
         }
         furthest = Math.max(furthest, pos)

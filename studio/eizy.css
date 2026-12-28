@@ -254,3 +254,74 @@ dialog .panel-title h2{font-size:1.1rem}
 #h-harmony-tip{padding:10px 12px;border-left:2px solid #fd84a9;background:#f979a00f;color:#ffe3eb;border-radius:0 8px 8px 0}
 #h-lesson h2{font-size:clamp(1.15rem,5.1vw,1.65rem);overflow-wrap:anywhere}
 #h-lesson .dialog-actions{flex-wrap:wrap}
+/* The paper stays readable in the studio's dark theme. Inversion affects
+   the preview only. The optical reader always receives the original ink. */
+#h-photo:has(#h-pdf-box:not([hidden])){width:min(96%,760px);max-height:94dvh}
+#h-photo:has(#h-pdf-box:not([hidden])) .inside{padding:14px 19px 17px}
+#h-pdf-box,.pdf-meta,.pdf-pages,.pdf-toolbar,.pdf-cta,.pdf-fragments,.pdf-fragments label{display:flex;align-items:center;gap:10px}
+#h-pdf-box{flex-direction:column;align-items:stretch}
+#h-pdf-box button,.pdf-fragments button{min-height:40px;font-size:.9rem}
+.pdf-meta>span{background:#581332;color:#ffc9d9;letter-spacing:.08em;font-size:.75rem;font-weight:700;padding:5px 8px;border-radius:6px}
+.pdf-meta strong{font-size:1rem;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pdf-pages{justify-content:center;gap:14px;font-size:1rem}
+.pdf-pages label{display:flex;gap:7px;align-items:center}
+#h-pdf-page{width:4.3em;font-size:1rem}
+#h-pdf-stage{display:grid;place-items:center;overflow:hidden;background:#0c090c;border-radius:12px;border:1px solid #ffffff19;min-height:115px;padding:9px}
+#h-pdf-paper{position:relative;cursor:crosshair;overflow:hidden;touch-action:none;user-select:none;max-width:100%;width:fit-content}
+#h-pdf-preview{display:block;width:auto;height:auto;max-height:min(43dvh,540px);max-width:100%;object-fit:contain}
+#h-pdf-paper.night canvas,#h-review:has(#h-pdf-fragments:not([hidden])) #h-source{filter:invert(1) hue-rotate(180deg)}
+#h-pdf-paper.loading{opacity:.35}
+#h-pdf-region{position:absolute;box-shadow:0 0 0 9999px #09050ba1,inset 0 0 0 2px #ff6998;background:#ff427e09;pointer-events:none}
+.pdf-toolbar,.pdf-cta,.pdf-fragments{justify-content:center;flex-wrap:wrap;gap:8px}
+#h-pdf-contrast[aria-pressed=true]{border-color:#ff779659;color:#ffb5ca;background:#76133255}
+#h-pdf-hint{font-size:.93rem;text-align:center;margin:0;color:#e6dae2}
+#h-pdf-read{flex:1;max-width:320px;min-height:44px;font-size:1rem}
+.pdf-fragments{justify-content:space-between;font-size:.89rem;margin-bottom:9px}
+#h-photo .photo-drop{touch-action:manipulation}
+#h-review #h-source{background:#fff;border-radius:6px}
+#h-review #h-source[src]{object-fit:contain}
+@media(max-width:560px){
+ #h-photo:has(#h-pdf-box:not([hidden])) .inside{padding:10px}
+ #h-pdf-box{gap:8px}
+ #h-pdf-box .outline,.pdf-fragments button{padding-inline:9px;font-size:.875rem}
+ .pdf-toolbar,.pdf-pages,.pdf-pages label{gap:5px}
+ #h-pdf-page{width:3.2em;padding-inline:2px}
+ #h-pdf-stage{padding:5px}
+ #h-pdf-preview{max-height:37dvh}
+ #h-pdf-hint{font-size:.875rem}
+ .pdf-fragments{justify-content:center}
+}
+@media(max-width:360px){
+ #h-pdf-box .outline{padding-inline:6px}
+ #h-pdf-box .pdf-toolbar{column-gap:4px}
+}
+/* Transcripción y fuente de la sesión */
+#h-reading,.review-tabs,#h-reference-tabs{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0}
+#h-reading{justify-content:space-between;color:#ffd4e0;font-size:.81rem}
+#h-reading button,#h-reference-tabs button,.review-tabs button{font-size:.8rem;padding:6px 10px;min-height:34px}
+.review-tabs{border:1px solid #ffffff1f;padding:3px;border-radius:12px}
+.review-tabs button{flex:1;background:transparent;color:#e0cbd4}
+.review-tabs button[aria-pressed=true],#h-reference-tabs [aria-pressed=true]{background:#e4437540;color:white;box-shadow:inset 0 0 0 1px #ff7cac55}
+#h-chart-items{max-height:28vh;overflow:auto;margin-bottom:8px}
+#h-chart-items>div{display:grid;grid-template-columns:1.6fr 1fr 1fr 32px;gap:5px;margin-bottom:5px}
+#h-chart-items input,#h-notes select{width:100%;min-width:0}
+#h-chart-items input{background:#130e14;color:#fff;border:1px solid #ffffff26;border-radius:7px;padding:7px}
+#h-notes>div.h-estimate select{color:#ff96b2}
+#h-review #h-source,#h-original-page{filter:invert(1) hue-rotate(180deg);background:white}
+#h-original-view{max-height:60vh;overflow:auto;background:#000;border-radius:8px}
+#h-reference{width:min(95%,950px)}
+#h-original-page{width:100%;min-width:620px;display:block;margin:auto}
+#h-review .inside{padding-bottom:0}
+#h-review .dialog-actions{position:sticky;bottom:0;padding:10px 0;background:#19131c;z-index:1}
+#h-review #h-detected,#h-chart-report{font-size:.8rem;margin:7px 0;color:#ffcede}
+#h-check:not(:empty){color:#ffb4c8}
+@media(max-width:520px){
+ #h-notes>div{display:grid;grid-template-columns:23px minmax(0,.9fr) minmax(0,1.55fr) 28px 28px;gap:4px}
+ #h-notes>div select:nth-of-type(3){grid-area:2 / 2 / 3 / 4}
+ #h-notes>div button,#h-notes>div:before{grid-row:1 / 3}
+ #h-notes>div button:first-of-type{grid-column:4}
+ #h-notes>div button:last-of-type{grid-column:5}
+ #h-review #h-source{max-height:19vh}
+ #h-review .dialog-actions button,.review-tabs button{font-size:.75rem;padding:6px}
+ #h-chart-items input{padding:5px}
+}

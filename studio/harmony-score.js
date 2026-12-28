@@ -59,8 +59,29 @@
   // Project the played events onto the same grid used for MusicXML.
   function lines(score,arrangement,shift) {
     const transpose = m => clamp(m+shift,0,127)
+    const written=Array.isArray(score.written) && score.written.length>0
+    const melody=(written?score.written:score.notes).map(n=>({
+      at:n.at,dur:n.dur,written,keys:n.midi==null?[]:[transpose(n.midi)]
+    }))
+    if(written){
+      let start
+      for(const [i,n] of melody.entries()){
+        if(!n.keys.length)continue
+        const source=score.written[i],next=melody[i+1]
+        if(source.tie && next?.keys[0]===n.keys[0] && tick(n.at+n.dur)===tick(next.at)){
+          n.tieOut=true
+          next.tieIn=true
+        }
+        if(source.slurEnd && start){
+          start.slurStart=true
+          n.slurEnd=true
+          start=null
+        }
+        if(source.slurStart)start=n
+      }
+    }
     return [
-      score.notes.map(n=>({...n,keys:[transpose(n.midi)]})),
+      melody,
       (arrangement.piano||arrangement.chords).map(c=>({...c,
         name:c.name||arrangement.chords[c.chordIndex]?.name,
         keys:c.voicing.map(transpose)})),
@@ -94,19 +115,31 @@
     return exact || {d:max,index:6,odd:true}
   }
 
+  function writtenFigure(d) {
+    // Do not rewrite syncopations, dotted rests or separate tied attacks.
+    // For nonstandard divisions preserve the XML ticks without a false type.
+    const exact=figures.find(f=>f.d===d)
+    if(exact)return exact
+    const triplet=[640,320,160,80,40,20].indexOf(d)
+    if(triplet>=0)return {index:triplet+1,triplet:true,d}
+    return {d,index:figures.find(f=>f.d<=d)?.index??6,odd:true}
+  }
   function split(bar,track,start,end,source) {
     const keys=source?.keys||[], rest=!keys.length
     let at=Math.max(start,bar.start)
     const stop=Math.min(end,bar.end)
-    if(rest && at===bar.start && stop===bar.end && bar.full) {
+    if(rest && at===bar.start && stop===bar.end && bar.full && (!source?.written || stop-at===4*ticks)) {
       bar.parts[track].push({at,d:stop-at,keys,index:0,fullRest:true})
       return
     }
     while(at<stop) {
-      const fig=figure(bar,at,stop-at,rest)
+      const fig=source?.written?writtenFigure(stop-at):figure(bar,at,stop-at,rest)
       const articulation=at===start && !rest && articulations.includes(source.articulation) ? source.articulation : ''
       bar.parts[track].push({...fig,at,keys,name:source?.name,articulation,
-        from:!rest && at>start, to:!rest && at+fig.d<end})
+        from:!rest && (at>start || !!source.tieIn),
+        to:!rest && (at+fig.d<end || !!source.tieOut),
+        slurStart:at===start && !!source?.slurStart,
+        slurEnd:at+fig.d===end && !!source?.slurEnd})
       at+=fig.d
     }
   }
@@ -171,13 +204,13 @@
       start=end
     }
     tracks.forEach((track,index)=>{
-      let j=0
+      let j=0,arc=false
       for(const bar of bars) {
         let cursor=bar.start
         while(j<track.length && cursor<bar.end) {
           const n=track[j],start=tick(n.at),end=tick(n.at+n.dur)
           if(start>=bar.end)break
-          if(end<=cursor || !n.keys.length || end<=start){j++;continue}
+          if(end<=cursor || !n.keys.length && !n.written || end<=start){j++;continue}
           if(cursor<start)split(bar,index,cursor,start)
           split(bar,index,start,end,n)
           cursor=Math.max(cursor,end)
@@ -186,6 +219,16 @@
         if(cursor<bar.end)split(bar,index,cursor,bar.end)
         beamGroups(bar.parts[index],bar)
         prepare(bar,index,score.key)
+        if(index===0){
+          // Each measure has its own SVG. Carry the phrase through every
+          // bar in order to draw it even when adjacent SVGs are off screen.
+          bar.inSlur=arc
+          for(const n of bar.parts[0]){
+            if(n.slurEnd)arc=false
+            if(n.slurStart)arc=n.up?1:-1
+          }
+          bar.outSlur=arc
+        }
       }
     })
     return bars
@@ -384,6 +427,33 @@
     }
     return s
   }
+  function slurs(list,bar,width){
+    let path='',start=bar.inSlur?0:-1,side=bar.inSlur,incoming=!!bar.inSlur
+    function segment(last,outgoing){
+      const run=list.slice(start,last+1)
+      const a=incoming?0:run[0].x, b=outgoing?width:run.at(-1).x
+      if(b-a<3)return
+      const avoid=run.map(n=>{
+        const head=side>0?n.low:n.high
+        const extent=n.keys.length && n.index && n.up===(side<0)?n.tip:head
+        return extent+side*(!n.keys.length?16:(n.to||n.from)?12:8)
+      })
+      const limit=side>0?top[0]+4*space+42:top[0]-38
+      const edge=(side>0?Math.max(...avoid):Math.min(...avoid))+side*clamp((b-a)/12,5,15)
+      const cap=side>0?Math.min(limit,edge):Math.max(limit,edge)
+      const mid=(a+b)/2
+      const y1=incoming?cap:avoid[0], y2=outgoing?cap:avoid.at(-1)
+      path+='<path class="h-slur" d="M'+round(a)+' '+round(y1)+' C'+round((mid+a)/2)+' '+round(cap)+
+        ' '+round((mid+b)/2)+' '+round(cap)+' '+round(b)+' '+round(y2)+
+        '" fill="none" stroke="'+colors[0]+'" stroke-width="1.6" stroke-linecap="round"/>'
+    }
+    for(const [i,n] of list.entries()){
+      if(start>=0 && n.slurEnd){segment(i,false);start=-1;incoming=false}
+      if(n.slurStart){start=i;side=n.up?1:-1}
+    }
+    if(start>=0 && bar.outSlur)segment(list.length-1,true)
+    return path
+  }
   function barSvg(bar,number,key,scale) {
     const width=(bar.end-bar.start)*scale/ticks
     let s=staffs(width)+'<text fill="#b7adb9" x="8" y="17" font-size="11" font-weight="600">'+Number(number)+'</text>'
@@ -403,6 +473,7 @@
         s+=notes(list[j],list[j+1],i,width)
       }
       s+=strokes
+      if(!i)s+=slurs(list,bar,width)
     })
     return svg(width,s)
   }
@@ -475,8 +546,10 @@
             if(n.dot)out.push('<dot/>')
             if(n.triplet)out.push('<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>')
             if(n.beams && !k)n.beams.forEach((b,level)=>out.push('<beam number="'+(level+1)+'">'+b+'</beam>'))
-            if(ties.length || (!k && n.articulation)) {
+            if(ties.length || (!k && (n.articulation||n.slurStart||n.slurEnd))) {
               out.push('<notations>',...ties.map(t=>'<tied type="'+t+'"/>'))
+              if(!k && n.slurEnd)out.push('<slur type="stop" number="1"/>')
+              if(!k && n.slurStart)out.push('<slur type="start" number="1"/>')
               if(!k && n.articulation)out.push('<articulations><'+n.articulation+'/></articulations>')
               out.push('</notations>')
             }
