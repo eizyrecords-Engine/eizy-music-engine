@@ -13,8 +13,8 @@ export default {
   }
   const name=url.pathname.slice(8)||'index.html'
   if(!url.pathname.startsWith('/studio/')||!Object.hasOwn(assets,name)||!['GET','HEAD'].includes(req.method))return new Response('No disponible',{status:404})
-  const [type,encoded]=assets[name]
-  const bytes=Uint8Array.from(atob(encoded), c=>c.charCodeAt(0))
+  const [type,encoded,text]=assets[name]
+  const bytes=text?encoded:Uint8Array.from(atob(encoded), c=>c.charCodeAt(0))
   return new Response(req.method==='HEAD'?null:bytes,{headers:{
     'Content-Type':type,'X-Content-Type-Options':'nosniff','Cache-Control':'no-cache',
     'Permissions-Policy':'microphone=(self), camera=()','Referrer-Policy':'same-origin',

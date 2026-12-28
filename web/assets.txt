@@ -29,3 +29,11 @@ piano.webp
 studio.css
 studio.js
 LICENSE.txt
+harmony-pdf.js
+pdf.min.mjs
+pdf.worker.min.mjs
+PDF-LICENSE.txt
+harmony-symbols.js
+harmony-chord-ocr.js
+harmony-ties.js
+harmony-reading.js

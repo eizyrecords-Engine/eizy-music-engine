@@ -13,15 +13,18 @@ export function sanitize(input) {
   const [n,d]=s.meter.split('/').map(Number),barBeats=4*n/d
   if(barBeats>32||s.beats/barBeats>8192||!Array.isArray(s.notes)||!s.notes.length||s.notes.length>10000||
      !Array.isArray(s.chords)||s.chords.length>4096)invalid()
-  const events=(items,isNote)=>{
+  const events=(items,isNote,written=false)=>{
     let last=-1
     return items.map(row=>{
       const {at,dur,midi,name}=row
       if(!range(at,0,s.beats)||!range(dur,.000001,s.beats+.0001)||at+dur>s.beats+.0001||at<last-.00001)invalid()
       last=at+dur
       if(isNote){
+        if(written&&midi===null)return {at,dur,midi}
         if(!Number.isInteger(midi)||!range(midi,0,127))invalid()
-        return {at,dur,midi}
+        const event={at,dur,midi}
+        if(written)for(const flag of ['tie','slurStart','slurEnd'])if(row[flag]===true)event[flag]=true
+        return event
       }
       if(!clean(name,48)||/[<>&]/.test(name))invalid()
       return {at,dur,name:clean(name,48)}
@@ -29,6 +32,13 @@ export function sanitize(input) {
   }
   const score={title,key:s.key,meter:s.meter,barBeats,beats:s.beats,pickup:s.pickup||0,bpm:Math.round(range(s.bpm,30,200)?s.bpm:100),
     notes:events(s.notes,true),chords:events(s.chords,false),parts:[],warnings:[]}
+  // The performed notes may sustain through several printed figures. Keep
+  // only their notation and provenance, never source pixels or PDF text.
+  if(s.written!=null){
+    if(!Array.isArray(s.written)||s.written.length>10000)invalid()
+    score.written=events(s.written,true,true)
+  }
+  if(['text','optical','empty','reviewed','mixed'].includes(s.reading))score.reading=s.reading
   const values=input.settings||{}
   const settings={}
   for (const k of ['groove','instrument','tune','swing','clave','comp','hand','bassMode'])settings[k]=clean(values[k],16)
