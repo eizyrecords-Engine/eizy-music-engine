@@ -19,23 +19,51 @@
   }
   const degrees = { 1:0, 2:2, 3:4, 4:5, 5:7, 6:9, 7:10, 9:14, 11:17, 13:21 }
 
+  // One grammar for typed chords, PDF text and the OCR pass. Resolve the
+  // slash bass independently so 6/9, 7/b9 and 6/9/E remain distinct.
+  function chordSuffix(raw) {
+    if (!/^[^()]*(?:\([^()]+\)[^()]*)*$/.test(raw)) return null
+    // Natural tensions in parentheses after a numbered chord are
+    // additions. Parenthesized qualities keep their original meaning.
+    const suffix = raw.replace(/\(([^()]*)\)/g, (_, list, index) =>
+      list.split(',').map(part => /\d/.test(raw[index-1] || '') && /^(9|11|13)$/.test(part)
+        ? 'add'+part : part).join(''))
+      .replace(/[∆Δ△▲▵](?!\d)/g,'maj7').replace(/[∆Δ△▲▵]/g,'maj')
+      .replace(/[Øø∅](9|11|13)/g,'m$1b5').replace(/[Øø∅]7?/g,'m7b5')
+      .replace(/°/g,'dim').replace(/^(?:-|minor|min|mi)/i,'m')
+      .replace(/(?:maj(?:or)?|dim|aug|sus|alt|add|omit|no)/gi,s=>s.toLowerCase())
+      .replace(/^ma(?=\d)/i,'maj').replace(/^M(?![a-zA-Z])/,'maj')
+      .replace(/^dom(?:inant)?$/i,'7').replace(/^dom(?:inant)?(?=\d)/i,'')
+      .replace(/^\+/,'aug').replace(/^o(?=7|$)/,'dim').replace(/^7\+$/,'maj7')
+      .replace(/^alt$/,'7alt')
+      .replace(/,/g,'').replace(/([79])\/(?=9|11|13)/g,'$1add')
+      .replace(/\/(?=[b#][159])/g,'').replace(/^69/,'6/9')
+      .replace(/-(?=5|9|11|13)/g,'b').replace(/\+(?=5|9|11|13)/g,'#')
+      .replace(/^m(?:maj(?:or)?|M)(?=7|9|11|13)/,'mMaj')
+      .replace(/^major/,'maj').replace(/^maj$/,'')
+      .replace(/^aug(?:maj|M)(7|9|11|13)/,'maj$1#5')
+      .replace(/^sus(7|9|11|13)/,'$1sus4').replace(/sus(?![24])/g,'sus4')
+      .replace(/^(7|9|11|13)((?:[#b](?:5|9|11|13))+)(sus[24])$/,'$1$3$2')
+      .replace(/^([b#])/,'add$1')
+    return suffix
+  }
+
   function parseChord(name) {
     if (typeof name !== 'string' || name.length > 64) return null
     name = name.trim()
-    if (/^N\.?C\.?$/i.test(name)) return { name:'N.C.', root:null, bass:null, intervals:[], pcs:[], quality:'none' }
-    const raw = name.replaceAll('♭','b').replaceAll('♯','#').replaceAll('−','-')
-      .replace(/[∆Δ△](?!\d)/g,'maj7').replace(/[∆Δ△]/g,'maj')
-      .replaceAll('°','dim').replace(/ø7?/g,'m7b5').replace(/[\s,]/g,'')
+    const raw = name.normalize('NFKC').replace(/♭/g,'b').replace(/♯/g,'#')
+      .replace(/[♮\s]/g,'').replace(/[‐‑‒–—−]/g,'-').replace(/[⁄∕]/g,'/')
+      .replace(/^\(([^()]+)\)$/,'$1')
+    if (/^N\.?C\.?$/i.test(raw)) return { name:'N.C.', root:null, bass:null, intervals:[], pcs:[], quality:'none' }
     const m = /^([A-Ga-g][#b]?)(.*?)(?:\/([A-Ga-g][#b]?))?$/.exec(raw)
-    if (!m || !/^[^()]*(?:\([^()]+\)[^()]*)*$/.test(m[2])) return null
+    if (!m) return null
     const spelling = s => s[0].toUpperCase() + s.slice(1)
     const tonic = spelling(m[1]), slash = m[3] ? spelling(m[3]) : ''
-    const suffix = m[2].replace(/[()]/g,'').replace(/^(-|minor|min)/i,'m').replace(/^M(?![a-zA-Z])/,'maj')
-      .replace(/^\+/,'aug').replace(/^o(?=7|$)/,'dim').replace(/^m(?:maj|M)(?=7|9)/i,'mMaj')
-      .replace(/^maj(or)?/i,'maj').replace(/^maj$/,'').replace(/^69/,'6/9').replace(/sus$/,'sus4')
+    const suffix = chordSuffix(m[2])
+    if (suffix === null) return null
     const parts = /^(mMaj|maj|m|dim|aug)?(6\/9|13|11|9|7|6|5)?(sus[24])?(.*)$/.exec(suffix)
     const [, type, extent, sus, mods] = parts
-    if (sus && type || type === 'mMaj' && !['7','9'].includes(extent) ||
+    if (sus && type && type !== 'maj' || type === 'mMaj' && !['7','9','11','13'].includes(extent) ||
         type && extent === '5' || type === 'dim' && extent && extent !== '7') return null
     const quality = sus || type || (extent === '5' ? 'power' : 'major')
     const tones = new Map([[1,0]])
@@ -46,7 +74,7 @@
     if (extent === '6/9') tones.set(9,14)
     if (+extent >= 7) tones.set(7, type === 'dim' ? 9 : ['maj','mMaj'].includes(type) ? 11 : 10)
     for (const d of [9,11,13]) if (+extent >= d && !(sus && d === 11)) tones.set(d,degrees[d])
-    const alterations = []
+    const alterations = [], split = []
     if (mods === 'alt') {
       if (type || +extent !== 7 || sus) return null
       tones.set(5,8); tones.set(9,13)
@@ -56,15 +84,22 @@
         const match = /^(add|no|omit)?([b#]?)(13|11|9|[1-7])/.exec(rest)
         if (!match || !match[1] && !match[2] || alterations.length>=7) return null
         const d = +match[3], alter = match[2] === 'b' ? -1 : match[2] === '#' ? 1 : 0
-        if (alterations.some(a=>a.d===d)) return null
-        if (['no','omit'].includes(match[1])) tones.delete(d)
+        const same = alterations.find(a => a.d === d)
+        if (same) {
+          // A dominant can explicitly carry both b9 and #9. Keep both
+          // pitches without silently replacing the first alteration.
+          if (!alter || same.alter !== -alter || !tones.has(d) || split.some(([k])=>k===d) ||
+              ['no','omit'].includes(match[1])) return null
+          split.push([d, degrees[d] + alter])
+        } else if (['no','omit'].includes(match[1])) tones.delete(d)
         else tones.set(d,degrees[d] + alter)
         alterations.push({ d, alter, mode:match[1] || 'alter' })
         rest = rest.slice(match[0].length)
       }
     }
     const root = pitch(tonic)
-    const intervals = [...tones.values()].sort((a,b) => a-b)
+    const entries = [...tones, ...split]
+    const intervals = entries.map(([,v])=>v).sort((a,b) => a-b)
     const pcs = [...new Set(intervals.map(x => pc(root+x)))]
     if (pcs.length < 2) return null
     const guides = [3,7,6,4,2].filter(d => tones.has(d)).map(d => pc(root+tones.get(d)))
@@ -74,8 +109,9 @@
     const specific = new Set(alterations.map(a=>a.d))
     const colors = [13,11,9].filter(d => tones.has(d) && (specific.has(d) ||
       !specific.size && (d===+extent || d===9 && (extent==='6/9' || mods==='alt')))).map(d => pc(root+tones.get(d)))
+    for (const [d,v] of split) (d >= 9 ? colors : guides).push(pc(root+v))
     return { name, root, bass:slash ? pitch(slash) : root, intervals, pcs, quality, guides, colors,
-      tonic, slash, suffix, extent, alterations, degrees:[...tones], basic:suffix.slice(0,suffix.length-mods.length) }
+      tonic, slash, suffix, extent, alterations, degrees:entries, basic:suffix.slice(0,suffix.length-mods.length) }
   }
 
   // Standard kinds and degrees round-trip as structured MusicXML. For

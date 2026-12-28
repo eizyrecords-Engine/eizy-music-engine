@@ -46,33 +46,71 @@ def scan_pdf(browser, url):
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(url+"#harmony")
     find = page.locator
-    find("#h-file").set_input_files({"name": "Lectura.pdf", "mimeType": "application/pdf", "buffer": printed_exercise()})
-    expect(find("#h-pdf-all")).to_be_enabled(timeout=15000)
-    find("#h-pdf-all").click()
-    expect(find("#h-review")).to_be_visible(timeout=25000)
-    expect(find("#h-notes>div")).to_have_count(16)
-    find("#h-chart-tab").click()
-    names = find("#h-chart-items>div input:first-child").evaluate_all("xs=>xs.map(x=>x.value)")
-    assert names == ["Cmaj7", "G7"]*2, names
-    find("#h-apply").click()
+    # One click opens the file picker. Both pages must reach the original
+    # score without a page-selection prompt or a mandatory note editor.
+    with page.expect_file_chooser() as picker:
+        find("#h-scan").click()
+    picker.value.set_files({"name": "Lectura.pdf", "mimeType": "application/pdf", "buffer": printed_exercise()})
+    expect(find("#h-origin")).to_contain_text("4 acordes", timeout=25000)
+    expect(find("#h-photo")).to_be_hidden()
+    expect(find("#h-review")).to_be_hidden()
+    expect(find("#h-notes>div")).to_have_count(0)
+    expect(find("#h-incomplete")).to_be_hidden()
     expect(find("#h-a")).to_have_attribute("aria-pressed", "true")
-    expect(find("#h-origin")).to_contain_text("4 acordes")
+    expect(find("#h-groove")).to_have_value("none")
+    expect(find("#h-message")).to_contain_text("16 ataques")
+    expect(find("#h-cells button")).to_have_text(["Cmaj7", "G7"] * 2)
+
+    def backing(voices, bass):
+        expect(find("#h-a")).to_have_attribute("aria-pressed", "true")
+        for button, name, enabled in (("#h-addVoices", "Voicings", voices), ("#h-addBass", "Bajo", bass)):
+            expect(find(button)).to_have_attribute("aria-pressed", str(enabled).lower())
+            strip = find(f"#h-channels [aria-label='Silenciar {name}']")
+            if enabled:
+                expect(strip).to_be_visible()
+            else:
+                expect(strip).to_be_hidden()
+
+    backing(False, False)
+    find("#h-addVoices").click()
+    backing(True, False)
+    find("#h-addBass").click()
+    backing(True, True)
+    find("#h-addVoices").click()
+    backing(False, True)
+    find("#h-a").click()
+    backing(False, False)
+
+    # The optional editor is created only on explicit request.
     find("#h-base-score").click()
     expect(find("#h-reference-tabs button")).to_have_count(2)
     find("#h-revise").click()
+    expect(find("#h-review")).to_be_visible()
+    expect(find("#h-notes>div")).to_have_count(16)
+    find("#h-chart-tab").click()
+    names = find("#h-chart-items>div input:first-child").evaluate_all("xs=>xs.map(x=>x.value)")
+    assert names == ["Cmaj7", "G7"] * 2, names
     find("#h-apply").click()
+    expect(find("#h-review")).to_be_hidden()
     find("#h-b").click()
     expect(find("#h-b")).to_have_attribute("aria-pressed", "true")
+    expect(find("#h-additions")).to_be_hidden()
+    find("#h-a").click()
+    find("#h-addBass").click()
+    backing(False, True)
+    expect(find("#saveState")).to_have_text("Guardado aquí")
     find("#libraryTab").click()
     expect(find("#h-shelf-items article")).to_have_count(1)
     page.reload()
     find("#libraryTab").click()
     find("#h-shelf-items article button").first.click()
     expect(find("#h-origin")).to_contain_text("4 acordes")
+    backing(False, True)
     expect(find("#h-base-score")).to_be_hidden()
+    expect(find("#h-correct")).to_be_visible()
     assert not errors, errors
     page.close()
-    print("Two-page PDF, chord alignment, A/B and private save/restore passed.")
+    print("Automatic two-page PDF, optional backing and editing, A/B and private save/restore passed.")
 
 
 def smoke(browser, url, dest):
@@ -129,9 +167,9 @@ def smoke(browser, url, dest):
     find("#h-part").select_option("2")
     bass_notes = xml.findall("part[3]/measure/note[pitch]")
     assert len(bass_notes) > 4  # Walking bass now moves inside the bar.
-    expect(find("#h-message")).to_contain_text(f"{len(bass_notes)} notas")
+    expect(find("#h-message")).to_contain_text(f"{len(bass_notes)} ataques")
     find("#h-part").select_option("0")
-    expect(find("#h-message")).to_contain_text("17 notas")
+    expect(find("#h-message")).to_contain_text("17 ataques")
     find("#h-a").click()
     find("#h-cells button").nth(1).click()
     expect(find("#h-position")).to_have_text("002.01")

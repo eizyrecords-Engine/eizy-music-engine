@@ -1,3 +1,4 @@
+import '../studio/harmony-signs.js'
 // Mount only behind a trusted identity boundary. Never take an owner from a client.
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const reply=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
@@ -13,6 +14,12 @@ export function sanitize(input) {
   const [n,d]=s.meter.split('/').map(Number),barBeats=4*n/d
   if(barBeats>32||s.beats/barBeats>8192||!Array.isArray(s.notes)||!s.notes.length||s.notes.length>10000||
      !Array.isArray(s.chords)||s.chords.length>4096)invalid()
+  const pitch=p=>Number.isInteger(p)&&range(p,0,127)
+  const pitches=row=>row?.midi==null?[]:row.keys||[row.midi]
+  const pitchList=list=>{
+    if(!Array.isArray(list)||!range(list.length,1,12)||!list.every(pitch)||new Set(list).size!==list.length)invalid()
+    return list.slice()
+  }
   const events=(items,isNote,written=false)=>{
     let last=-1
     return items.map(row=>{
@@ -20,10 +27,22 @@ export function sanitize(input) {
       if(!range(at,0,s.beats)||!range(dur,.000001,s.beats+.0001)||at+dur>s.beats+.0001||at<last-.00001)invalid()
       last=at+dur
       if(isNote){
-        if(written&&midi===null)return {at,dur,midi}
-        if(!Number.isInteger(midi)||!range(midi,0,127))invalid()
+        if(written&&midi===null){
+          if(row.keys!=null||row.tieKeys!=null||row.tie===true)invalid()
+          return {at,dur,midi,...globalThis.EizySigns.copy(row)}
+        }
+        if(!pitch(midi))invalid()
         const event={at,dur,midi}
-        if(written)for(const flag of ['tie','slurStart','slurEnd'])if(row[flag]===true)event[flag]=true
+        if(written){
+          Object.assign(event,globalThis.EizySigns.copy(row))
+          if(row.keys!=null){
+            const keys=pitchList(row.keys)
+            if(keys.at(-1)!==midi||keys.some((p,i)=>i&&p<keys[i-1]))invalid()
+            event.keys=keys
+          }
+          if(row.tieKeys!=null)event.tieKeys=pitchList(row.tieKeys)
+          for(const flag of ['tie','slurStart','slurEnd'])if(row[flag]===true)event[flag]=true
+        }
         return event
       }
       if(!clean(name,48)||/[<>&]/.test(name))invalid()
@@ -34,15 +53,63 @@ export function sanitize(input) {
     notes:events(s.notes,true),chords:events(s.chords,false),parts:[],warnings:[]}
   // The performed notes may sustain through several printed figures. Keep
   // only their notation and provenance, never source pixels or PDF text.
-  if(s.written!=null){
-    if(!Array.isArray(s.written)||s.written.length>10000)invalid()
-    score.written=events(s.written,true,true)
+  for(const part of ['written','lower']){
+    if(s[part]==null)continue
+    if(!Array.isArray(s[part])||s[part].length>10000)invalid()
+    const rows=events(s[part],true,true)
+    // A tie connects only the indicated keys on adjacent figures of this
+    // staff. Other voices may attack again while those fingers sustain.
+    for(const [i,row] of rows.entries()){
+      if(!row.tieKeys&&!row.tie)continue
+      const next=rows[i+1],keys=pitches(row),held=row.tieKeys||keys
+      if(!next||Math.abs(next.at-row.at-row.dur)>1e-5||
+         row.tie&&!held.includes(row.midi)||
+         held.some(p=>!keys.includes(p)||!pitches(next).includes(p)))invalid()
+    }
+    score[part]=rows
   }
   if(['text','optical','empty','reviewed','mixed'].includes(s.reading))score.reading=s.reading
+  if(Array.isArray(s.barKeys)&&s.barKeys.length<=8192&&s.barKeys.every(key=>typeof key==='string'&&/^[A-G][b#]?m?$/.test(key)))
+    score.barKeys=s.barKeys.slice()
+  if(s.form&&score.written){
+    const {count,order,source,labels}=s.form
+    const valid=list=>Array.isArray(list)&&range(list.length,1,8192)&&list.every(i=>Number.isInteger(i)&&range(i,0,count-1))
+    if(Number.isInteger(count)&&range(count,1,8192)&&valid(order)&&valid(source)&&order.length===source.length){
+      const known=['forward','backward','endings','repeatBars','jump','fine','segno','coda','toCoda']
+      score.form={count,order:order.slice(),source:source.slice(),labels:known.filter(k=>Array.isArray(labels)&&labels.includes(k))}
+    }
+  }
+  if(s.report&&['digital','optical'].includes(s.report.method)){
+    const {total,skipped}=s.report
+    if(Number.isInteger(total)&&range(total,1,24)&&Array.isArray(skipped)&&skipped.length<total&&
+      skipped.every(x=>Number.isInteger(x)&&range(x,1,total)))score.report={method:s.report.method,total,skipped:skipped.slice()}
+  }
   const values=input.settings||{}
   const settings={}
-  for (const k of ['groove','instrument','tune','swing','clave','comp','hand','bassMode'])settings[k]=clean(values[k],16)
-  settings.octave=values.octave===1&&score.notes.every(n=>n.midi<=115)?1:0
+  for (const k of ['groove','tune','swing','clave','comp','hand','bassMode'])settings[k]=clean(values[k],16)
+  for(const k of ['instrument','lowerInstrument'])settings[k]=['piano','sax','bass'].includes(values[k])?values[k]:'piano'
+  if(['quarter','eighth'].includes(values.pulse))settings.pulse=values.pulse
+  settings.keepLower=values.keepLower===true
+  if(score.reading&&values.backing)settings.backing={piano:values.backing.piano===true,bass:values.backing.bass===true}
+  // Legacy arrangements have no custom percussion. Save only the patch
+  // numbers and controls, never samples or other client-supplied metadata.
+  if(values.salsa!=null){
+    const mix=values.salsa
+    if(typeof mix!=='object'||Array.isArray(mix)||
+       !['original','son23','son32','rumba23','rumba32'].includes(mix.pattern))invalid()
+    settings.salsa={pattern:mix.pattern}
+    if(['23','32'].includes(mix.order))settings.salsa.order=mix.order
+    if(['full','half'].includes(mix.kitRate))settings.salsa.kitRate=mix.kitRate
+    for(const name of ['mix','bongo','bell','conga','guiro','maraca','cabasa','guira','clave','kit','kick']){
+      const track=mix[name]
+      if(!track||typeof track!=='object'||Array.isArray(track)||typeof track.on!=='boolean'||
+         !Number.isInteger(track.id)||!(range(track.id,10,186)||name==='bongo'&&[1,9].includes(track.id))||
+         !Number.isInteger(track.level)||!range(track.level,0,150))invalid()
+      settings.salsa[name]={on:track.on,id:track.id,level:track.level}
+    }
+  }
+  settings.octave=values.octave===1&&[score.notes,score.written,score.lower].every(rows=>
+    !rows||rows.every(n=>n.midi==null||n.midi<=115))?1:0
   settings.method=Number.isInteger(values.method)&&range(values.method,0,6)?values.method:0
   if(Array.isArray(values.hands)&&values.hands.length<=16384&&
      values.hands.every(v=>Array.isArray(v)&&v.length<=4&&v.every(p=>Number.isInteger(p)&&range(p,46,76))))settings.hands=values.hands

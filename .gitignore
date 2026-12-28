@@ -238,3 +238,9 @@ __marimo__/
 !studio/demo.mp3
 studio-*.png
 .venv-*/
+
+# Optional, local-only salsa sample packs
+**/salsa-*.[mM][pP]3
+/salsa-local/
+salsa*.[rR][aA][rR]
+salsa*.[zZ][iI][pP]

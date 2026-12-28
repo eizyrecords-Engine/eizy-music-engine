@@ -711,7 +711,12 @@
       (different ? ' La cuadrícula de la sesión sigue a ' + bpm() + ' BPM.' : '') +
       (tracks.some(t => t.solo) ? ' Hay otras pistas en solo.' : ''))
   }
-  const harmonyView = window.EizyHarmony.mount({ audioContext, icon, fill, clock, download, warn, addHarmony, openPanel:()=>{if(busy||recording)return false;workspace(true);return true} })
+  function checkRoom(count,frames,offset){
+    const clip={duration:frames/44100}
+    try{check(tracks.concat(Array(count).fill({original:clip,buffer:clip,offset})))}
+    catch(err){throw Error(err.message+' Prueba a desmarcar «Separar en Multipista».')}
+  }
+  const harmonyView = window.EizyHarmony.mount({ audioContext, icon, fill, clock, download, warn, addHarmony, checkRoom, openPanel:()=>{if(busy||recording)return false;workspace(true);return true} })
   $('mixTab').onclick = () => workspace(false)
   $('harmonyTab').onclick = () => workspace(true)
   $('toHarmony').onclick = () => {

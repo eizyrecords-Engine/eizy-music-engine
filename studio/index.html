@@ -13,17 +13,30 @@
   <link rel="stylesheet" href="eizy.css">
   <script defer src="harmony-model.js"></script>
   <script defer src="harmony-library.js"></script>
+  <script defer src="harmony-signs.js"></script>
+  <script defer src="harmony-form.js"></script>
   <script defer src="harmony-scan.js"></script>
   <script defer src="harmony-pdf.js"></script>
   <script defer src="harmony-import.js"></script>
   <script defer src="harmony-engine.js"></script>
+  <script defer src="harmony-chord-staff.js"></script>
+  <script defer src="harmony-engraved.js"></script>
+  <script defer src="harmony-vector.js"></script>
   <script defer src="harmony-symbols.js"></script>
   <script defer src="harmony-chord-ocr.js"></script>
   <script defer src="harmony-ties.js"></script>
   <script defer src="harmony-reading.js"></script>
   <script defer src="harmony-comping.js"></script>
   <script defer src="harmony-instruments.js"></script>
+  <link rel="stylesheet" href="salsa.css">
+  <script defer src="salsa-time.js"></script>
+  <script defer src="salsa-bank.js"></script>
+  <script defer src="salsa.js"></script>
+  <script defer src="salsa-mixer.js"></script>
+  <script defer src="harmony-bank-zip.js"></script>
+  <script defer src="harmony-bank.js"></script>
   <script defer src="harmony-audio.js"></script>
+  <script defer src="harmony-midi.js"></script>
   <script defer src="harmony-score.js"></script>
   <script defer src="harmony.js"></script>
   <script defer src="studio.js"></script>
@@ -177,6 +190,7 @@
         <div class="h-actions">
           <button id="h-load" class="outline" data-icon="open" title="PDF, MusicXML, MXL, MIDI o imagen">Abrir partitura</button>
           <button id="h-scan" class="outline" data-icon="scan" title="Escanear una foto o un PDF">PDF o foto</button>
+          <button id="h-midi" class="outline" data-icon="download" title="Descargar MIDI con pistas separadas">MIDI</button>
           <button id="h-out" class="outline" data-icon="download" title="Descargar el arreglo en MusicXML">MusicXML</button>
           <button id="h-send" class="primary" data-icon="layers">A multipista</button>
         </div>
@@ -215,14 +229,24 @@
             </div>
           </div>
           <div id="h-reading" hidden>
-            <span id="h-origin"></span><button id="h-base-score" class="outline" data-icon="book">Ver original</button>
+            <span id="h-origin"></span>
+            <span id="h-additions" role="group" aria-label="Acompañamiento opcional">
+              <button id="h-addVoices" aria-pressed="false">Voicings</button>
+              <button id="h-addBass" aria-pressed="false">Bajo</button>
+            </span>
+            <label id="h-retain" hidden><input id="h-keepLower" type="checkbox" checked>Conservar izquierda</label>
+            <button id="h-signs" class="outline" aria-haspopup="dialog" aria-controls="h-signs-panel">Signos</button>
+            <button id="h-correct" class="outline" data-icon="edit" hidden>Revisar notas</button><button id="h-base-score" class="outline" data-icon="book">Ver original</button>
           </div>
+          <div id="h-incomplete" role="status" hidden></div>
           <div class="h-ensemble">
             <label>Comping<select id="h-comp" aria-label="Ritmo del piano">
-              <option value="auto">Según la base</option><option value="jazz">Jazz · swing</option><option value="space">Jazz · espacios</option><option value="held">Sostenido</option>
+              <option value="auto">Según la base</option><option value="montuno" hidden disabled>Montuno</option><option value="jazz">Jazz · swing</option><option value="space">Jazz · espacios</option><option value="held">Sostenido</option>
             </select></label>
             <label>Voicing<select id="h-hand" aria-label="Posición del piano">
               <option value="rootless">Sin raíz</option><option value="drop">Drop 2</option><option value="atril">Del Atril</option>
+              <option value="clave">En clave</option>
+              <option value="claveDrop">En clave · Drop 2</option>
             </select></label>
             <label>Bajo<select id="h-bassMode" aria-label="Fraseo del bajo">
               <option value="auto">Según la base</option><option value="walk">Walking</option><option value="hold">Sostenido</option>
@@ -234,7 +258,7 @@
               <div id="h-scroll"><div id="h-cells"></div><div id="h-staff"></div><div id="h-pointer"></div></div>
             </div>
           </div>
-          <div class="h-legend"><span>Melodía</span><span>Voicings</span><span>Bajo</span>
+          <div class="h-legend"><span>Melodía</span><span>Voicings</span><span>Bajo</span><span hidden>Voicings</span>
             <div class="grow"></div><button id="h-edit" data-icon="edit" title="Corregir el cifrado de partida">Editar base</button>
           </div>
           <div class="h-readout">
@@ -250,18 +274,34 @@
         </div>
         <aside class="panel h-mixer">
           <div class="panel-title"><span data-icon="sliders"></span> Mezcla<div class="grow"></div><button id="h-reset" data-icon="reset" class="square" aria-label="Restaurar niveles y solos"></button></div>
-          <div id="h-channels"></div>
           <div class="h-rhythm">
             <label>Base<select id="h-groove">
               <option value="jazz">Jazz</option><option value="bossa">Bossa nova</option>
               <option value="timba">Timba</option><option value="salsa">Salsa</option>
               <option value="clave">Solo clave</option><option value="none">Sin percusión</option>
             </select></label>
+            <div id="h-pulse" class="tumbao" role="group" aria-label="Pulso del tumbao" hidden>
+              <div class="tumbao-head"><span>Tumbao</span><output id="h-pulse-rate" aria-live="polite"></output></div>
+              <div class="tumbao-choices">
+                <button type="button" id="h-quarter" aria-pressed="true" title="Un pulso de la base por cada negra"><svg aria-hidden="true" viewBox="0 0 18 20" width="16" height="18" fill="currentColor"><ellipse cx="5" cy="15.8" rx="4.6" ry="3" transform="rotate(-22 5 15.8)"/><path d="M8 1h1.5v14H8z"/></svg>Negra <small>1×</small></button>
+                <button type="button" id="h-eighth" aria-pressed="false" title="Dos pulsos de la base por cada negra. La melodía conserva su tempo."><svg aria-hidden="true" viewBox="0 0 18 20" width="16" height="18" fill="currentColor"><ellipse cx="5" cy="15.8" rx="4.6" ry="3" transform="rotate(-22 5 15.8)"/><path d="M8 1h1.5v14H8z"/><path d="M9.4 1c0 4 9.8 5.1 4.6 13h-1c2.3-6-2.4-6.8-4.2-8.1Z"/></svg>Corchea <small>2×</small></button>
+              </div>
+            </div>
+            <div id="h-montuno" class="tumbao" role="group" aria-label="Dirección de la clave" hidden>
+              <div class="tumbao-head"><span id="h-clave-name">Clave de son</span><output id="h-clave-side"></output></div>
+              <div class="tumbao-choices">
+                <button type="button" id="h-order23" aria-pressed="true" title="Primero el lado de dos, luego el de tres">2–3</button>
+                <button type="button" id="h-order32" aria-pressed="false" title="Primero el lado de tres, luego el de dos">3–2</button>
+              </div>
+            </div>
+            <button id="h-salsa-open" class="outline" hidden data-icon="sliders" aria-haspopup="dialog">Percusión de salsa</button>
+            <label id="h-salsa-send" hidden><input id="h-salsa-split" type="checkbox">Separar en Multipista</label>
             <label>Clave<select id="h-clave"><option value="">Sin clave</option>
               <option value="son23">Son 2–3</option><option value="son32">Son 3–2</option>
               <option value="rumba23">Rumba 2–3</option><option value="rumba32">Rumba 3–2</option>
             </select></label>
           </div>
+          <div id="h-channels"></div>
         </aside>
       </div>
       <footer>
@@ -269,6 +309,73 @@
         <details id="h-warnings" hidden><summary id="h-summary"></summary><ul id="h-list"></ul></details>
       </footer>
       <div id="h-drop-tip">Suelta tu PDF, imagen o partitura aquí</div>
+      <dialog id="h-salsa" aria-labelledby="salsa-title">
+        <div class="sa-top">
+          <div class="sa-heading">
+            <h2 id="salsa-title">Percusión de salsa</h2>
+            <div class="grow"></div>
+            <button id="sa-reset" class="square" title="Restaurar mezcla inicial" aria-label="Restaurar mezcla inicial" data-icon="reset"></button>
+            <button class="square" title="Cancelar cambios" aria-label="Cancelar cambios" data-icon="x" data-dismiss></button>
+          </div>
+          <div class="sa-transport">
+            <button id="sa-listen" class="primary" data-icon="play" autofocus>Escuchar</button>
+            <div id="sa-timeline" aria-hidden="true"><canvas width="900" height="90" id="sa-wave"></canvas><i id="sa-cursor" hidden></i></div>
+            <label><input id="sa-tempo" type="number" min="30" max="200" step="1" aria-label="Tempo de la base en BPM"> BPM</label>
+          </div>
+          <div class="sa-presets" role="group" aria-label="Combinaciones de percusión">
+            <button data-sa="mix">Mix</button><button data-sa="combo">Mix + kit</button>
+            <button data-sa="kit">Solo kit</button><button data-sa="comboStems">Bongó + congas + kit</button><button data-sa="stems">Por pistas</button><button data-sa="clave">Solo clave</button>
+          </div>
+        </div>
+        <div class="sa-scroll">
+          <div class="sa-blends" role="group" aria-label="Mezclas sugeridas">
+            <button data-blend="jazz" title="Bongó, congas, clave y güiro">Salsa jazz</button>
+            <button data-blend="funk" title="Caja suave en 2 y 4, congas, bongó y clave">Funk sutil</button>
+            <button data-blend="duo" title="Bongó y congas">Dúo</button>
+          </div>
+          <div id="sa-pulse" class="tumbao" role="group" aria-label="Pulso del tumbao">
+              <div class="tumbao-head"><span>Tumbao</span><output id="sa-pulse-rate" aria-live="polite"></output></div>
+              <div class="tumbao-choices">
+                <button type="button" id="sa-quarter" aria-pressed="true" title="Un pulso de la base por cada negra"><svg aria-hidden="true" viewBox="0 0 18 20" width="16" height="18" fill="currentColor"><ellipse cx="5" cy="15.8" rx="4.6" ry="3" transform="rotate(-22 5 15.8)"/><path d="M8 1h1.5v14H8z"/></svg>Negra <small>1×</small></button>
+                <button type="button" id="sa-eighth" aria-pressed="false" title="Dos pulsos de la base por cada negra. La melodía conserva su tempo."><svg aria-hidden="true" viewBox="0 0 18 20" width="16" height="18" fill="currentColor"><ellipse cx="5" cy="15.8" rx="4.6" ry="3" transform="rotate(-22 5 15.8)"/><path d="M8 1h1.5v14H8z"/><path d="M9.4 1c0 4 9.8 5.1 4.6 13h-1c2.3-6-2.4-6.8-4.2-8.1Z"/></svg>Corchea <small>2×</small></button>
+              </div>
+            </div>
+          <div id="sa-rates" hidden></div>
+          <div class="sa-pattern">
+            <label>Clave<select id="sa-pattern">
+              <option value="" disabled hidden>Desactivada</option>
+              <option value="original">Original · 2–3</option>
+              <option value="son23">Son 2–3</option><option value="son32">Son 3–2</option>
+              <option value="rumba23">Rumba 2–3</option><option value="rumba32">Rumba 3–2</option>
+            </select></label>
+            <span id="sa-hint"></span>
+          </div>
+          <div id="sa-layers"></div>
+          <div id="sa-kit-clock" hidden>
+            <label>Tempo del kit<select id="sa-kit-rate">
+              <option value="auto">Auto</option>
+              <option value="half">Medio tiempo · ½×</option>
+              <option value="full">Con la base · 1×</option>
+            </select></label>
+            <output id="sa-kit-bpm" aria-live="polite"></output>
+          </div>
+          <p class="sa-info">El mix sustituye a las pistas de percusión. Puedes sumar el drum kit y el kick a cualquiera de las dos bases. En Auto, al pasar a corcheas el kit sigue a negras. La melodía conserva sus BPM.</p>
+        </div>
+        <div class="sa-bottom">
+          <span id="sa-status" role="status"></span>
+          <button class="outline" data-dismiss>Cancelar</button>
+          <button class="primary" id="sa-apply" data-icon="check">Usar base</button>
+        </div>
+      </dialog>
+      <dialog id="h-signs-panel" aria-labelledby="h-sign-header">
+        <div class="panel-title"><span data-icon="book"></span><span id="h-sign-header">Signos de la partitura</span><div class="grow"></div><button class="square" aria-label="Cerrar" data-dismiss data-icon="x"></button></div>
+        <div class="inside">
+          <small id="h-sign-where"></small>
+          <dl id="h-sign-list"></dl>
+          <p id="h-sign-note"></p>
+          <div class="dialog-actions"><button class="primary" data-dismiss>Volver a la partitura</button></div>
+        </div>
+      </dialog>
       <dialog id="h-lesson">
         <div class="panel-title"><span data-icon="book"></span> Taller de jazz <div class="grow"></div><button class="square" aria-label="Cerrar" data-dismiss data-icon="x"></button></div>
         <div class="inside"><small id="h-where"></small><h2 id="h-change"></h2>
@@ -280,12 +387,18 @@
         </div>
       </dialog>
       <dialog id="h-photo">
-        <div class="panel-title">Escanear partitura<div class="grow"></div><button class="square" aria-label="Cerrar" data-icon="x" data-dismiss></button></div>
+        <div class="panel-title"><span id="h-scan-label">Leyendo partitura</span><div class="grow"></div><button class="square" aria-label="Cancelar lectura" data-icon="x" data-dismiss></button></div>
         <div class="inside">
+          <div id="h-scan-progress" hidden aria-hidden="true"><i></i></div>
+          <p id="h-scan-state" role="status"></p>
+          <label class="scan-mode" hidden>Pentagramas
+            <select id="h-scan-mode"><option value="auto">Detección automática</option><option value="pair">Piano a dos manos</option><option value="upper">Solo pentagrama superior</option></select>
+          </label>
           <div id="h-choose-scan">
             <button id="h-pick" class="photo-drop" data-icon="scan">Elegir un PDF o una foto</button>
             <p>También puedes arrastrar el archivo aquí. Admite PDF de hasta 32 MB e imágenes PNG, JPG o WebP de hasta 16 MB.</p>
-            <p>Usa una melodía impresa en clave de sol. En piano se prioriza la voz superior. El lector busca notas, figuras, ligaduras y acordes en tu dispositivo.</p>
+            <p>La lectura se realiza en este dispositivo. Para piano, incluye ambos pentagramas en la misma imagen.</p>
+
           </div>
           <section id="h-pdf-box" aria-label="Seleccionar fragmento del PDF" hidden>
             <div class="pdf-meta"><span>PDF</span><strong id="h-pdf-title"></strong><button id="h-pdf-replace" class="outline">Cambiar</button></div>
@@ -305,24 +418,23 @@
               <button class="outline" id="h-pdf-full">Página completa</button>
               <button class="outline" id="h-pdf-contrast" aria-pressed="true">Modo oscuro</button>
             </div>
-            <p id="h-pdf-hint">Arrastra sobre la melodía para recortarla o escanea toda la página. Incluye las cinco líneas y deja un margen.</p>
-            <div class="pdf-cta"><button id="h-pdf-back" class="outline" hidden>Volver</button><button id="h-pdf-all" class="outline" hidden>Escanear todo</button><button id="h-pdf-read" class="primary" data-icon="scan" disabled><span id="h-pdf-action">Escanear página</span></button></div>
+            <p id="h-pdf-hint">Arrastra para recortar o escanea toda la página. Deja un margen alrededor de los pentagramas.</p>
+            <div class="pdf-cta"><button id="h-pdf-all" class="outline" hidden>Escanear todo</button><button id="h-pdf-read" class="primary" data-icon="scan" disabled><span id="h-pdf-action">Escanear página</span></button></div>
           </section>
-          <p id="h-scan-state" role="status"></p>
         </div>
       </dialog>
       <dialog id="h-review">
-        <div class="panel-title">Lectura automática<div class="grow"></div><button data-dismiss data-icon="x" class="square" aria-label="Cancelar"></button></div>
+        <div class="panel-title"><span id="h-review-title">Lectura automática</span><div class="grow"></div><button data-dismiss data-icon="x" class="square" aria-label="Cancelar"></button></div>
         <div class="inside">
           <div class="pdf-fragments" id="h-pdf-fragments" hidden>
             <label>Vista original <select id="h-pdf-part" aria-label="Fragmento de referencia"></select></label>
-            <button id="h-pdf-more" class="outline" data-icon="plus">Añadir página</button>
           </div>
           <img id="h-source" alt="Partitura que estás revisando">
-          <p id="h-detected"></p><p id="h-skipped" role="status" hidden></p>
+          <p id="h-detected"></p>
           <div class="review-tools"><label>Tonalidad<select id="h-scan-key"></select></label><label>Compás<select id="h-scan-time"><option>4/4</option><option>3/4</option><option>2/4</option><option>6/8</option></select></label><button id="h-add" data-icon="plus">Nota</button></div>
           <div class="review-tabs" role="group" aria-label="Revisar transcripción">
-            <button id="h-notes-tab" aria-pressed="true">Figuras y ligaduras</button>
+            <button id="h-notes-tab" aria-pressed="true">Derecha</button>
+            <button id="h-lower-tab" aria-pressed="false">Izquierda</button>
             <button id="h-chart-tab" aria-pressed="false">Cifrado base</button>
           </div>
           <div id="h-reading-chart" hidden>
@@ -330,9 +442,21 @@
             <div id="h-chart-items"></div>
             <button id="h-add-change" data-icon="plus">Añadir acorde</button>
           </div>
-          <div id="h-notes"></div>
+          <div id="h-notes" class="note-list"></div>
+          <div id="h-lower-notes" class="note-list" hidden></div>
+          <p id="h-note-hint">Pulsa la altura para corregir una nota o sumar otras al mismo tiempo. El botón + añade una figura después.</p>
           <p id="h-check" role="status"></p>
           <div class="dialog-actions"><button data-dismiss>Cancelar</button><button id="h-apply" class="primary">Abrir base y guardar</button></div>
+        </div>
+      </dialog>
+      <dialog id="h-pitches">
+        <div class="panel-title">Notas simultáneas<div class="grow"></div><button data-dismiss data-icon="x" class="square" aria-label="Cancelar"></button></div>
+        <div class="inside">
+          <p>Elige las notas que suenan juntas. Marca «Ligar» solo para las que continúan en la siguiente figura.</p>
+          <div id="h-tones"></div>
+          <div class="row"><button class="outline" id="h-tone-add" data-icon="plus">Sumar nota</button><button class="outline" id="h-rest">Silencio</button></div>
+          <p id="h-tone-error" role="status"></p>
+          <div class="dialog-actions"><button data-dismiss>Cancelar</button><button id="h-tone-set" class="primary">Aplicar</button></div>
         </div>
       </dialog>
       <dialog id="h-reference">
@@ -345,7 +469,17 @@
       </dialog>
       <dialog id="h-personal">
         <div class="panel-title">Mi sonido<div class="grow"></div><button data-dismiss data-icon="x" class="square" aria-label="Cerrar"></button></div>
-        <div class="inside"><h3>Voicings del Atril</h3>
+        <div class="inside">
+        <h3>Instrumentos locales</h3>
+        <p>Elige un ZIP por instrumento con un solo SFZ básico y su carpeta de muestras WAV. Los sonidos se quedan en esta pestaña hasta que recargues la página.</p>
+        <input type="file" id="h-bank-file" accept=".zip,application/zip" hidden>
+        <div id="h-bank-list"></div>
+        <div id="h-bank-message" role="status" aria-live="polite"></div>
+        <details class="h-bank-help"><summary>¿Qué bancos funcionan?</summary>
+          <p>ZIP de hasta 100 MiB. WAV PCM de 16 o 24 bits, mono o estéreo. Hasta 100 MiB de audio decodificado por banco. Elige una sola articulación con notas reales en tono de concierto y afinación de origen a 440 Hz.</p>
+          <p>Se leen rangos de notas, intensidades, tomas alternas y bucles explícitos. En las notas sin muestra se usa el sonido incluido. Harmony aplica la afinación de la sesión. Los instaladores, VST y bancos de Kontakt requieren su propio programa.</p>
+        </details>
+        <h3>Voicings del Atril</h3>
         <p>El modelo evalúa la distancia entre las voces, el espacio para la melodía y el movimiento al siguiente acorde. Las reglas de armonía limitan las posiciones que puede elegir.</p>
         <p>Selecciona un acorde de B y pulsa «Me gusta» para favorecer distribuciones similares. «Otra posición» reduce su preferencia y busca una alternativa. Si el registro es estrecho, puede conservar la misma posición.</p>
         <p id="h-rating" role="status"></p><div class="dialog-actions"><button id="h-forget" class="outline">Reiniciar preferencias</button><button data-dismiss class="primary">Volver</button></div></div>
@@ -386,10 +520,19 @@
   <dialog id="guide">
     <div class="panel-title">Guía de EIZY Studio<div class="grow"></div><button id="close" class="square" data-icon="x" aria-label="Cerrar"></button></div>
     <div class="inside">
+      <h3>EIZY Records · Código y descarga</h3>
+      <p>Descarga EIZY Studio y EIZY Harmony para usarlos en otro equipo o recrearlos en otra cuenta. El ZIP público incluye la percusión de práctica. Las muestras privadas de salsa y tus arreglos se guardan por separado.</p>
+      <div class="h-repo">
+        <a href="https://github.com/eizyrecords-Engine/eizy-music-engine/archive/refs/heads/atril-mundo-v2.zip" rel="noopener noreferrer" target="_blank">Descargar código ZIP</a>
+        <a href="https://github.com/eizyrecords-Engine/eizy-music-engine/tree/atril-mundo-v2" rel="noopener noreferrer" target="_blank">Ver en GitHub ↗</a>
+      </div>
       <h3>EIZY Harmony</h3>
-      <p>Arrastra un PDF o una imagen de una melodía impresa y corrige la lectura, abre una partitura MusicXML, MXL o MIDI, o envía una transcripción desde Multipista. Elige la parte que lleva la melodía. Si faltan acordes, revisa el cifrado estimado con «Editar base».</p>
-      <p>Alterna A y B para comparar en el mismo punto. Pulsa un acorde para oír desde ahí. Usa M para silenciar o S para aislar. MusicXML conserva las notas del arreglo. «A multipista» añade el audio al inicio de la sesión y permite guardar la mezcla en .eizy.</p>
+      <p>En Mezcla, selecciona Salsa, Timba o Solo clave. Cambia el tumbao de Negra a Corchea para doblar el pulso sin acelerar la partitura. Una clave completa en 4/4 ocupa dos compases a negras o uno a corcheas.</p>
+      <p>Elige un PDF o una foto y la partitura se abrirá en A · Original. La lectura automática reconoce hasta 24 páginas por archivo. También puedes abrir MusicXML, MXL o MIDI. Usa «Ver original» para comparar y «Revisar lectura» solo si necesitas corregir algo.</p>
+      <p>En A suenan las notas escritas. Puedes añadir voicings y bajo por separado. Si falta el cifrado, el acompañamiento se estima y se indica en pantalla. En B puedes conservar la izquierda o sustituirla por el bajo del arreglo. Pulsa M para silenciar una pista y S para escucharla sola. Añade percusión en el selector de base.</p>
+      <p>MusicXML conserva la escritura. MIDI separa las pistas y usa la afinación de tu instrumento virtual. «A multipista» lleva el audio de cada pista a la sesión con la afinación elegida.</p>
       <p>Las lecturas nuevas se guardan en privado en Biblioteca. Con sesión iniciada se guardan en tu cuenta. Sin sesión, solo en este navegador. Para compartir una versión concreta, pulsa Publicar en tu biblioteca.</p>
+      <button class="outline" id="h-demo" data-icon="piano">Probar dos manos</button>
       <h3>Tu primera mezcla</h3>
       <p>Elige «Probar demo» o arrastra tus archivos. Usa Espacio para reproducir y pulsa sobre una onda para moverte. M silencia y S deja una pista en solo. Ajusta volumen, panorama e inicio por pista.</p>
       <p>Con audífonos puestos, pulsa el círculo rojo para grabar una toma sobre las pistas activas. Vuelve a pulsarlo para terminar. Ajusta el inicio si el micrófono introduce latencia.</p>

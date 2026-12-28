@@ -9,7 +9,7 @@ Un estudio multipista para abrir grabaciones propias, practicar con una base, re
 
 ## Probar en un minuto
 
-1. [Descarga el ZIP](https://github.com/eizyrecords-Engine/eizy-music-engine/archive/refs/heads/main.zip) y extrae la carpeta completa.
+1. [Descarga el ZIP](https://github.com/eizyrecords-Engine/eizy-music-engine/archive/refs/heads/atril-mundo-v2.zip) y extrae la carpeta completa.
 2. Con Python 3.10 o posterior, abre **iniciar-estudio.cmd** en Windows. En macOS o Linux, ejecuta `python3 start_studio.py --open` desde la carpeta.
 3. Pulsa **Probar demo** y después **Reproducir**. Usa **Transcripción** con una toma solista, o añade pistas y pulsa **Exportar WAV**.
 
@@ -17,7 +17,15 @@ Si no tienes Python, el lanzador de Windows abre la edición estática. También
 
 ### EIZY Harmony
 
-Abre **Harmony** junto a **Multipista** para comparar siete rearmonizaciones de un archivo MusicXML, MXL o MIDI. En **PDF o foto**, el navegador reconoce la melodía impresa y el cifrado. **A · Base** abre la lectura inicial. **B · Arreglo** aplica la rearmonización. Si falta el cifrado, A conserva la melodía sola y B identifica la armonía estimada. Compara comping de jazz, acordes sostenidos, voicings sin fundamental y Drop 2 sobre un bajo caminante. Con **Estudiar acorde** puedes escuchar el enlace, seguir las voces y leer los grados de cada nota. Exporta las tres partes en MusicXML o lleva los instrumentos y la percusión acústica a sus propias pistas. Consulta los [créditos de las muestras](studio/AUDIO-CREDITS.txt). [Cómo usar EIZY Harmony](docs/studio.md#eizy-harmony).
+Abre **Harmony** junto a **Multipista** para comparar siete rearmonizaciones de un archivo MusicXML, MXL o MIDI. En **PDF o foto**, el navegador reconoce la melodía impresa y el cifrado. **A · Original** se abre automáticamente. Puedes añadir **Voicings** y **Bajo** por separado. **B · Arreglo** aplica la rearmonización. Si falta el cifrado, A conserva la melodía sola y B identifica la armonía estimada. Compara comping de jazz, acordes sostenidos, voicings sin fundamental y Drop 2 sobre un bajo caminante. Con **Estudiar acorde** puedes escuchar el enlace, seguir las voces y leer los grados de cada nota. Exporta las pistas en MusicXML o MIDI o lleva los instrumentos y la percusión acústica a sus propias pistas. Consulta los [créditos de las muestras](studio/AUDIO-CREDITS.txt). [Cómo usar EIZY Harmony](docs/studio.md#eizy-harmony).
+
+## Probar Harmony en otra cuenta
+
+En **Harmony → Voicing → En clave · Drop 2** el piano abre las voces de Drop 2 sobre las entradas de Jazz en clave. En Salsa, prueba las dos direcciones de la clave y el pulso a negra o corchea. Si el bajo o la melodía dejan poco espacio, se conserva una posición cerrada.
+
+En **Mi sonido** puedes cargar un ZIP por instrumento. Conserva dentro del ZIP un solo archivo SFZ y las carpetas de WAV con las rutas que utiliza ese mapa. [Consulta los formatos admitidos y los pasos para recrear Studio](docs/traslado.md).
+
+El código público incluye la percusión de práctica y el mezclador. Los audios privados de salsa, los bancos de tu equipo y las partituras de cada cuenta se guardan por separado.
 
 ### Un ejemplo de ensayo
 

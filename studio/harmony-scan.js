@@ -1,4 +1,4 @@
-/* Local optical reader for a single printed treble melody. Image pixels are
+/* Local optical reader for printed melodies and two-staff piano. Image pixels are
    discarded after analysis. Results are suggestions for the note editor. */
 (function (root) {
   'use strict'
@@ -129,7 +129,7 @@
       staff.push({top,gap,left,right})
       i+=4
     }
-    if (!staff.length) fail('No veo cinco líneas paralelas. Recorta la melodía en clave de sol y prueba con una foto recta y nítida.')
+    if (!staff.length) fail('No veo cinco líneas paralelas. Recorta uno o dos pentagramas completos y usa una foto recta y nítida.')
     if (staff.some(s=>s.gap<5.8)) fail('Falta resolución. Acércate al pentagrama hasta distinguir bien las notas.')
     if (staff.length>32) fail('Escanea menos pentagramas por imagen.')
     return {staff, line}
@@ -146,7 +146,7 @@
         if (!dot(x,y)) { y++; continue }
         const a=y
         while (y<stop && dot(x,y)) y++
-        if (y-a<2*g || y-a>6.3*g) continue
+        if (y-a<2*g || y-a>8.8*g) continue
         const prev=runs.at(-1)
         if (prev && x===prev.end+1 && abs(a-prev.a)<g*.85 && abs(y-1-prev.b)<g*.85) {
           prev.end=x; prev.a=min(prev.a,a); prev.b=max(prev.b,y-1)
@@ -158,11 +158,11 @@
 
   // Score the ink of an oval against its outline, ignoring the five staff
   // lines. Also test hollow noteheads, whose cut-out leans up to the right.
-  function template(dot,line,g,cx,cy,whole) {
+  function template(dot,line,g,cx,cy,whole,stacked=false,ledger=false) {
     const radius=whole ? .81 : .595, step=max(1,Math.floor(g/12))
     let full=0, filled=0, inner=0, cut=0, outer=0, extra=0
     for (let y=round(cy-.74*g); y<=cy+.74*g; y+=step) {
-      if (line[y]) continue
+      if (line[y]||ledger && abs(y-cy)<=.11*g) continue
       const v=(y-cy)/g
       for (let x=round(cx-g*(radius+.19)); x<=cx+g*(radius+.19); x+=step) {
         const u=(x-cx)/g, ink=dot(x,y)
@@ -181,7 +181,48 @@
     const loss=extra/outer
     if (whole && (!inner || cut<inner*.28 || loss>.20)) return {score:0}
     const open=whole || (inner>0 && cut/inner>.55 && solid<.81)
-    return {score:(open?hollow:solid)-loss*.95, open}
+    // Inside a chord two neighbouring heads can cover the entire
+    // vertical margin. Trust the central oval only where genuine ink
+    // fills the head, and continue penalizing overlaps at the sides.
+    const value=open?hollow:solid
+    return {score:value-loss*(stacked && value>=.85 ? .36 : .95), open}
+  }
+
+  // Classify a detached flag on its own contour. Beam density alone
+  // merges the second hook of printed sixteenths with the first. These
+  // reference profiles are measured from the bundled Bravura font, in
+  // stem coordinates, in upward/downward pairs at each duration.
+  const hooks=[
+    "600000008000000093000000960000009920000099700000289400000189200000187000000393000000670000001910000007300000065000000550",
+    "600000009100000095000000992000009981000099960000048940000017910000018700000029300000067000000292000000840000006600000056",
+    "600000008000000095000000996000009997100072488100910177009700184099710370569711800017728000007960000029300000064000000370",
+    "600000009200000097000000996000009998200070379300920059109820066099920191358930820004928100004980000007500000037000000091",
+    "998200008689200080059200940058009940072099950540725956309101891097102910997106302378154000057730000079000000280000000720",
+    "999600007359600090018600950029209960045099970260724875509101792097101830997105503588136000177550000189300000292000000660",
+  ].map(s=>Float32Array.from(s,c=>Number(c)/9))
+  function hookCount(dark,line,g,x,tip,sign){
+    const scores=[0,0,0]
+    for(const dy of [0,-.08,.08]){
+      const match=[0,0,0],total=[0,0,0]
+      for(let j=0;j<15;j++)for(let i=1;i<8;i++){
+        const y0=round(tip+sign*(dy+j/6)*g),y1=round(tip+sign*(dy+(j+1)/6)*g)
+        const x0=round(x+.15*g*i),x1=round(x+.15*g*(i+1))
+        let seen=0,ink=0
+        for(let y=y0;y!==y1;y+=sign)if(!line[y]){
+          for(let col=x0;col<x1;col++){seen++;if(dark(col,y))ink++}
+        }
+        if(!seen)continue
+        const v=ink/seen
+        for(let k=0;k<3;k++){
+          const target=hooks[2*k+(sign===1?0:1)][j*8+i]
+          match[k]+=2*v*target
+          total[k]+=target*target+v*v
+        }
+      }
+      for(let k=0;k<3;k++)scores[k]=max(scores[k],match[k]/(total[k]||1))
+    }
+    const score=max(...scores)
+    return score>.72?scores.indexOf(score)+1:0
   }
 
   function staffNotes(pixels,w,h,line,staff,dark) {
@@ -206,14 +247,16 @@
           const u=round(x)+j
           covered+=dot(u,ledger)||dot(u,ledger-1)||dot(u,ledger+1)
         }
-        if (covered<1.38*g) return
+        if (covered<(stem?1.19:1.33)*g) return
       }
-      let res=template(dot,line,g,x,cy,!stem)
+      // Ledger rules obscure the eye of a hollow head just like staff lines.
+      const ledger=(pos<=-2||pos>=10)&&pos%2===0
+      let res=template(dot,line,g,x,cy,!stem,false,ledger)
       if (stem && res.score<.73) {
         // Optical text-sized fonts and engraving fonts have different head
         // weights. Rasterization can also offset their centres a little.
         for (const shift of [-.08,0,.08]) {
-          const alt=template(dot,line,g*1.14,x,cy+shift*g,false)
+          const alt=template(dot,line,g*1.14,x,cy+shift*g,false,false,ledger)
           if (alt.score>res.score) res=alt
         }
       }
@@ -247,10 +290,21 @@
       if (chosen.some(c=>abs(c.x-n.x)<1.03*g || (n.stem && c.stem&&abs(n.stem.x-c.stem.x)<g*.22))) continue
       chosen.push(n)
     }
+    // Opposing stems in a single column can have different durations.
+    // A whole note in a second voice can also continue under several attacks.
+    const separate=[]
+    for(const n of candidates){
+      if(chosen.includes(n))continue
+      const other=chosen.find(c=>abs(c.x-n.x)<.42*g && abs(c.y-n.y)>.74*g &&
+        (c.stem&&n.stem ? (c.up!==n.up && abs(c.stem.x-n.stem.x)>.7*g || c.up===n.up && abs(c.stem.x-n.stem.x)<.25*g) : c.stem!==n.stem || !n.stem))
+      if(!other||separate.some(c=>abs(c.x-n.x)<.43*g&&abs(c.y-n.y)<.66*g))continue
+      n.owner=other
+      separate.push(n)
+    }
     chosen.sort((a,b)=>a.x-b.x)
     // Count thick horizontal stripes close to a stem tip. This separates
     // beams from thin staff lines and handles slopes between beamed notes.
-    for (const n of chosen) {
+    for (const n of chosen.concat(separate)) {
       if (n.dur!==1) continue
       // The central cut-out of a half note survives at low resolution
       // even when the full ellipse score favours a filled head.
@@ -260,6 +314,18 @@
         if(line[y])continue
         inner++
         if(!dot(round(n.x)+u,y)||!dot(round(n.x)+u,y-1)||!dot(round(n.x)+u,y+1))open++
+      }
+      // An enlarged low-resolution scan can merge the staff with every
+      // sample of a hollow head. In that case use the darker ink threshold.
+      if(inner<2&&g>=10){
+        inner=open=0
+        for(let u=-round(.27*g);u<=round(.27*g);u++){
+          const x=round(n.x)+u,y=round(n.y-.55*u)
+          for(let v=-round(.09*g);v<=round(.09*g);v++){
+            inner++
+            if(!dark(x,y+v))open++
+          }
+        }
       }
       if(inner>=2 && open/inner>.72){n.dur=2;continue}
       const {x,a,b}=n.stem, sign=n.up?1:-1, tip=n.up?a:b
@@ -313,26 +379,50 @@
           else if(weight>=.97)beams=max(beams,2)
         }
       }
+      if(beams)beams=hookCount(dark,line,g,x,tip,sign)||beams
       n.dur/=2**min(3,beams)
     }
-    // On an upward shared stem the first head found at the stem end is
-    // the lower chord tone. Select an additional, independently matched
-    // head on the same stem when it is clearly higher (melody staff).
-    for(const n of chosen){
-      if(!n.up || !n.stem || n.stem.b-n.stem.a<4.3*g)continue
-      const pos=round((n.stem.a+3.5*g-top)*2/g)
-      const bottom=round((n.y-top)*2/g)
-      let confidence=.64
-      for(let p=max(-6,pos-1);p<=min(pos+1,bottom-2);p++){
-        const cy=top+p*.5*g
-        for(const dx of [.48,.57]){
-          const cx=n.stem.x-dx*g
-          const {score}=template(dot,line,g,cx,cy,false)
-          if(score<=confidence)continue
-          n.y=cy;n.x=cx;n.midi=pitch(p)
-          confidence=score
+    // Scan *along* each stem for additional noteheads, excluding the
+    // flag/beam zone near its tip. Seconds are displaced across the stem.
+    // Keep all members, not just the outer head used to identify the stem.
+    for(const n of chosen.concat(separate)){
+      const members=n.heads=[{x:n.x,y:n.y,midi:n.midi,dur:n.dur}]
+      if(!n.stem)continue
+      const stem=n.stem, side=n.up?-1:1, possible=[]
+      for(let pos=-6;pos<=14;pos++){
+        const cy=top+pos*g*.5
+        if(cy<stem.a-.49*g||cy>stem.b+.49*g||abs(n.y-cy)<.37*g)continue
+        if((n.up?cy-stem.a:stem.b-cy)<1.95*g)continue
+        for(const dir of [side,-side]){
+          if(dir===side&&abs(n.y-cy)<.76*g)continue
+          if(dir!==side&&chosen.some(c=>c!==n&&abs(c.x-(stem.x+dir*.55*g))<.52*g))continue
+          let best=n.dur===2&&dir!==side?.555:.645, x
+          for(const dx of [.48,.57,.66]){
+            const cx=stem.x+dir*dx*g
+            for(const scale of [1,1.10]){
+              const t=template(dot,line,g*scale,cx,cy,false,dir===side)
+              if(t.score>best&&(!t.open||n.dur>=2)){best=t.score;x=cx}
+            }
+          }
+          if(x!==undefined)possible.push({x,y:cy,midi:pitch(pos),dur:n.dur,dir,best})
         }
       }
+      possible.sort((a,b)=>b.best-a.best)
+      for(const dir of [side,-side])for(const c of possible){
+        if(c.dir!==dir||members.some(m=>abs(m.y-c.y)<.36*g||
+          abs(m.x-c.x)<.45*g&&abs(m.y-c.y)<.74*g))continue
+        if(dir!==side&&!members.some(m=>abs(m.y-c.y)<.7*g))continue
+        members.push({x:c.x,y:c.y,midi:c.midi,dur:c.dur})
+      }
+    }
+    for(const n of separate){
+      for(const m of n.heads)if(!n.owner.heads.some(q=>q.midi===m.midi))n.owner.heads.push(m)
+    }
+    for(const n of chosen){
+      n.heads.sort((a,b)=>a.midi-b.midi)
+      const topHead=n.heads.at(-1)
+      n.x=topHead.x;n.y=topHead.y;n.midi=topHead.midi
+      n.dur=Math.min(...n.heads.map(m=>m.dur))
     }
     return chosen
   }
@@ -342,6 +432,19 @@
   // edition bundled with Studio (Steinberg, SIL OFL, Bravura-LICENSE.txt).
   // The profiles classify isolated components, not entire score images.
   const profiles={
+    'thirtySecond':[1.46,-1.71,3.72,'002883360016758400000180026504600499692000003800252065008996910002157000000830000049000000750000'],
+    'sixtyFourth':[1.7,-1.72,4.73,'000496360001336300241070005877400000081006844600024382002313700068683000003800000074000002800000'],
+    'repeatOne':[2.13,-1.12,2.12,'000001871000059376001970980069204302970000069200002960000079102302950078079100783950001188100000'],
+    'repeatTwo':[3.05,-1.12,2.12,'000074481002917582057191930835704039084000662910019266000481930307538029191750285719200184470000'],
+    'accent':[1.36,-0.98,0.98,'720000008950000017971000003894000001797100000598000006980002896100499400179710008940000062000000'],
+    'staccatissimo':[0.4,-1.18,1.19,'478888638999999879999996599999942999999209999990079999700599994002999920008997000039930000065000'],
+    'strong-accent':[0.95,-1.02,1.03,'000430000007700000199100004994000079970001899910044799400714997017019991340079946200499760001887'],
+    'fermata':[2.42,-1.33,1.35,'001771000079970004999930079999600961169027000082430000435100001550044005400660044006600430043003'],
+    'trill-mark':[2.09,-1.57,1.61,'000510000028000000460000136523135396685840960949779328152663460006436500083383000932910006616000'],
+    'turn':[1.85,-0.87,0.87,'075002814993049567960597606914665039311440086004400680044114930566419606795079865940399318200570'],
+    'inverted-turn':[1.85,-0.87,0.87,'182005705940399379507976664196064113930540068004400960045039311460691466689605973992049507500281'],
+    'inverted-mordent':[2.9,-0.98,0.98,'032031040440530606507506087096151992983339959951489889806498596062963950409419200072081000400400'],
+    'mordent':[2.92,-1.28,1.57,'000210000002100002124103054274060872961529949952579979706298495020851820004214000002100000021000'],
     bass:[2.8,-1.08,3.64,'044650004100852676206814896059104940592300006827000076000001920000065000003600000450000042000000'],
     quarter:[1.08,-1.52,3.04,'073000000287100000399500005999600599982028999100017970000126940049999961899732332794000000363000'],
     eighth:[1.0,-0.72,1.76,'277400158999028689997993157638900000196000005930000088000003960000059300000880000029500000372000'],
@@ -357,7 +460,7 @@
   }
   for(const entry of Object.values(profiles))entry[3]=Array.from(entry[3],v=>+v/9)
 
-  function symbols(pixels,w,h,line,staff,notes,dark,priorMeter){
+  function symbols(pixels,w,h,line,staff,notes,dark,priorMeter,priorFifths,forceBass,clef){
     const {left,right,top,gap:g}=staff
     const dot=(x,y)=>x>=0&&x<w&&y>=0&&y<h&&!line[y]&&pixels[y*w+x]
     const y0=max(0,round(top-.22*g)), y1=min(h,round(top+4.22*g))
@@ -386,7 +489,7 @@
 
     // Compare normalized ink distributions with an F-score. Skip cells
     // crossed by the staff itself, whose contribution is uncertain.
-    function match(kind,r,y,size=1){
+    function match(kind,r,y,size=1,skipBar=null,mirror=false){
       const [sw,dy,sh,mask]=profiles[kind], width=r.b-r.a+1
       if(width<sw*g*size*.64||width>sw*g*size*1.4)return 0
       let best=0
@@ -399,10 +502,13 @@
             const lo=r.a+round(width*u/8), hi=max(lo+1,r.a+round(width*(u+1)/8))
             let hits=0,area=0
             for(let py=a;py<b;py++)if(!line[py]){
-              for(let px=lo;px<hi;px++){area++;if(dot(px,py))hits++}
+              for(let px=lo;px<hi;px++){
+                if(skipBar!=null&&abs(px-skipBar)<.16*g)continue
+                area++;if(dot(px,py))hits++
+              }
             }
             if(!area)continue
-            const observed=hits/area,target=mask[v*8+u]
+            const observed=hits/area,target=mask[(mirror?11-v:v)*8+u]
             total+=observed**2
             overlap+=observed*target
             expected+=target**2
@@ -414,10 +520,75 @@
       return best
     }
 
+    // Two compact, detached dots one space apart, next to a complete
+    // barline. A single augmentation dot, a bass clef or two stray marks
+    // well inside a measure cannot change the playback order.
+    const starts=new Set(),stops=new Set(),occupied=[],similes=[]
+    function pair(r){
+      const width=r.b-r.a+1
+      if(width<.19*g||width>.62*g||r.mass<.075*g*g||r.mass>.5*g*g||
+        abs((r.top-top)/g-1.3)>.24||abs((r.end-top)/g-2.7)>.24)return false
+      for(const k of [1.5,2.5]){
+        const cy=top+k*g
+        let mass=0,lo=h,hi=0
+        for(let y=round(cy-.44*g);y<=cy+.44*g;y++)for(let x=r.a;x<=r.b;x++){
+          if(!dot(x,y))continue
+          mass++;lo=min(lo,y);hi=max(hi,y)
+        }
+        const height=hi-lo+1
+        if(mass<.46*width*height||height<.19*g||height>.62*g||abs((lo+hi)/2-cy)>.17*g||
+          max(height,width)>1.72*min(height,width))return false
+      }
+      return true
+    }
+    for(const r of runs){
+      const x=(r.a+r.b)/2
+      if(pair(r)){
+        const edge=bars.reduce((a,b)=>abs(x-a)<abs(x-b)?a:b)
+        if(abs(x-edge)>2.25*g||abs(x-edge)<.32*g)continue
+        if(notes.some(n=>abs(n.x-x)<.72*g))continue
+        let n=0
+        for(let y=round(top);y<=top+4*g;y++)n+=pixels[y*w+edge]
+        if(n<3.77*g)continue
+        // Adjacent dotted chord tones can occupy the same spaces. In
+        // this ambiguous case require a second full barline stroke.
+        if(x<edge&&notes.some(q=>q.x<x&&q.x>x-1.9*g&&q.heads.length>1)&&
+          !runs.some(q=>q!==r&&abs(q.a-edge)<1.26*g&&q.b<edge-.2*g&&q.end-q.top>3.6*g))continue
+        ;(x>edge?starts:stops).add(edge)
+        occupied.push(x)
+      }
+      const width=(r.b-r.a+1)/g
+      if(width<1.55||width>3.65||abs(r.top-top-.88*g)>.34*g||abs(r.end-top-3*g)>.34*g)continue
+      if(width<2.68&&match('repeatOne',r,top+2*g)>.78)similes.push({x,n:1})
+    }
+    // A thin line and a thick final stroke can be a little over a
+    // space apart. Keep the dots from both sides on one physical boundary.
+    for(let i=bars.length-1;i>0;i--){
+      const a=bars[i-1],b=bars[i]
+      if(b-a>=1.55*g||notes.some(n=>n.x>a&&n.x<b))continue
+      const edge=b===right?b:a
+      if(starts.has(a)||starts.has(b))starts.add(edge)
+      if(stops.has(a)||stops.has(b))stops.add(edge)
+      bars.splice(i-1,2,edge)
+    }
+    // A two-bar simile straddles the intervening bar. Ignore only that
+    // narrow vertical stroke while scoring the two slashes and dots.
+    for(const x of bars.slice(1,-1)){
+      if(notes.some(n=>abs(n.x-x)<2.05*g))continue
+      const r={a:round(x-1.53*g),b:round(x+1.53*g)}
+      if(match('repeatTwo',r,top+2*g,1,x)>.79)similes.push({x,n:2})
+    }
     // Check the clef before interpreting pitch. In a grand staff the lower
     // part contains an F clef with two detached dots at the fourth line.
-    if(runs.some(r=>r.a<left+4*g && (r.b-r.a)>g*1.5 &&
-      match('bass',{a:r.a,b:r.a+round(2.8*g)-1},top+g)>.775))return {bass:true}
+    const bass=forceBass||clef==='bass'||clef!=='treble'&&runs.some(r=>r.a<left+4*g && (r.b-r.a)>g*1.5 &&
+      match('bass',{a:r.a,b:r.a+round(2.8*g)-1},top+g)>.775)
+    if(bass){
+      // In F clef the top line is A3 (diatonic degree 26), not F5.
+      for(const n of notes)for(const head of n.heads){
+        const degree=26-round((head.y-top)*2/g)
+        head.midi=(Math.floor(degree/7)+1)*12+[0,2,4,5,7,9,11][degree%7]
+      }
+    }
     let meter='',signEnd=left,fifths=0
     const signatureEnd=min(notes[0]?.x-.82*g||right,left+15*g)
     const signs=[
@@ -433,10 +604,10 @@
         let x=r.a, count=0
         for(const level of order){
           let best=0, rightEdge
-          for(let k=count?-.12:0;k<=(count?.45:0)+.01;k+=.12){
+          for(let k=-.12;k<=(count?.45:.12)+.01;k+=.12){
             const a=round(x+k*g), b=a+round(width*g)-1
             if(b>signatureEnd)continue
-            const score=match(kind,{a,b},top+level*g)
+            const score=match(kind,{a,b},top+(level+(bass?1:0))*g)
             if(score>best){best=score;rightEdge=b}
           }
           if(best<(count?.72:.79))break
@@ -449,9 +620,17 @@
         }
       }
     }
-    const rests=[],marks=[],occupied=[]
+    if(bass&&!fifths)fifths=priorFifths||0
+    const rests=[],marks=[]
     for(const r of runs){
       const x=(r.a+r.b)/2, width=(r.b-r.a+1)/g, height=(r.end-r.top+1)/g
+      // A long tie can touch the rest on upscaled images. An eighth
+      // rest at the end of that run has a distinct diagonal and hook.
+      if(width>2.3&&abs((r.top-top)/g-1.27)<.26&&abs((r.end-top)/g-3)<.25){
+        const a=r.b-round(g)+1,middle=(a+r.b)/2
+        if(!notes.some(n=>abs(n.x-middle)<.8*g)&&match('eighth',{a,b:r.b},top+2*g)>.77)
+          rests.push({x:middle,y:top+2*g,midi:null,dur:.5})
+      }
       if(width<.42||width>2.3||notes.some(n=>abs(n.x-x)<.74*g))continue
       if(x<left+15*g && height>3.5 && width>1.12 && (!notes.length||x<notes[0].x)){
         const numerators=['two','three','four','six'].map(name=>match(name,r,top+g))
@@ -473,28 +652,100 @@
           continue
         }
       }
-      if(width>1.58 || height<1.15)continue
+      if(width>1.95 || height<1.15)continue
       const nearby=notes.find(n=>n.x>x+.72*g && n.x<x+2.45*g)
       const accidental=(y)=>{
         const scores=['flat','natural','sharp'].map(k=>match(k,r,y))
         return {confidence:max(...scores),alter:scores.indexOf(max(...scores))-1}
       }
-      const alt=nearby?accidental(nearby.y):null
-      const options=[['quarter',1,.53,3.5],['eighth',.5,1.27,3],['sixteenth',.25,1.23,4]]
+      const alt=nearby?.heads.map(n=>({...accidental(n.y),n})).sort((a,b)=>b.confidence-a.confidence)[0]
+      const options=[['quarter',1,.53,3.5],['eighth',.5,1.27,3],['sixteenth',.25,1.23,4],
+        ['thirtySecond',.125,.29,4],['sixtyFourth',.0625,.28,4.2]]
       let winner=.765,duration
       for(const [kind,dur,above,below] of options){
         if(abs((r.top-top)/g-above)>.35||abs((r.end-top)/g-below)>.34)continue
         const score=match(kind,r,top+2*g)
         if(score>winner){winner=score;duration=dur}
       }
-      if(alt && alt.confidence>.74 && (!duration||alt.confidence>winner+.065)){
-        marks.push({x,n:nearby,alter:alt.alter})
+      if(height>=1.64 && r.mass>=.36*g*g && alt && alt.confidence>.74 && (!duration||alt.confidence>winner+.065)){
+        marks.push({x,n:alt.n,alter:alt.alter})
         occupied.push(x)
       }else if(duration)rests.push({x,y:top+2*g,midi:null,dur:duration})
     }
 
+    // Read isolated ink above or below the head, along its column.
+    // A staccato dot is centred on the note, unlike an augmentation dot.
+    // Marks touching stems, neighbouring text or staff lines are left
+    // undecided instead of inferring an articulation from the rhythm.
+    function expressions(n){
+      if(g<8)return
+      const low=max(...n.heads.map(q=>q.y)),high=min(...n.heads.map(q=>q.y))
+      const add=name=>{if(!n.marks?.includes(name))(n.marks??=[]).push(name)}
+      for(const side of [-1,1]){
+        const edge=side<0?high:low
+        const limit=side<0?top:top+4*g
+        const a=round(n.x-1.7*g),b=round(n.x+1.7*g)
+        let run
+        const check=()=>{
+          if(!run)return
+          const {l,r,y0,y1,mass}=run
+          run=null
+          const height=(y1-y0+1)/g,width=(r-l+1)/g
+          const x=(l+r)/2,y=(y0+y1)/2,delta=side*(y-edge)/g
+          if(abs(x-n.x)>.33*g||delta<.72||l<=a||r>=b||mass<3)return
+          if(delta<=1.8&&abs(x-n.x)<.24*g&&mass>.51*width*height*g*g){
+            if(width>=.2&&width<=.54&&height>=.2&&height<=.54&&
+              max(width,height)<1.6*min(width,height)){add('staccato');return}
+            if(width>.81&&width<1.58&&height>.075&&height<.32&&mass>.8*width*height*g*g){
+              add('tenuto');return
+            }
+          }
+          if(g<10||height<.58||height>2.04||side*(y-limit)<.24*g&&delta>2.4)return
+          let winner,best=.82
+          for(const kind of ['accent','strong-accent','staccatissimo','fermata','trill-mark',
+            'turn','inverted-turn','mordent','inverted-mordent']){
+            if(side>0&&!['accent','strong-accent','staccatissimo','fermata'].includes(kind))continue
+            const [sw,dy,sh]=profiles[kind]
+            if(abs(width/sw-1)>.23||abs(height/sh-1)>.23)continue
+            const score=match(kind,{a:l,b:r},y0-dy*g,1,null,side>0&&kind!=='accent')
+            if(score>best){winner=kind;best=score}
+          }
+          if(winner)add(winner)
+        }
+        for(let k=round(.54*g);k<=7.6*g;k++){
+          const y=round(edge+side*k)
+          if(y<0||y>=h||side*(y-limit)>3.5*g)break
+          let l=b+1,r=a-1,mass=0
+          if(!line[y])for(let x=a;x<=b;x++)if(dark(x,y)){l=min(l,x);r=x;mass++}
+          if(!mass){check();continue}
+          run??={l,r,y0:y,y1:y,mass:0}
+          run.l=min(run.l,l);run.r=max(run.r,r)
+          run.y0=min(run.y0,y);run.y1=max(run.y1,y);run.mass+=mass
+        }
+      }
+    }
+    for(const n of notes)expressions(n)
+
     // A written accidental carries only to later instances of that pitch
     // in its own measure. A natural explicitly cancels the previous sign.
+    // Some accidentals are wholly outside the four staff spaces. Search
+    // their actual head ordinate even when no run reaches the middle band.
+    for(const n of notes)for(const head of n.heads){
+      if(marks.some(m=>m.n===head)||head.y>top+g&&head.y<top+3*g)continue
+      let best=.798, candidate
+      for(const [alter,kind] of ['flat','natural','sharp'].entries()){
+        const width=round(profiles[kind][0]*g)
+        for(let start=round(head.x-2.35*g);start<=head.x-.47*g-width;start++){
+          if(start<max(keyEnd,signEnd)||bars.some(x=>x>=start-.18*g&&x<start+width+.18*g)||notes.some(o=>o!==n&&o.x>start-.35*g&&o.x<start+width+.3*g&&abs(o.y-head.y)<1.8*g))continue
+          const value=match(kind,{a:start,b:start+width-1},head.y)
+          if(value>best){
+            best=value
+            candidate={x:start+width/2,n:head,alter:alter-1}
+          }
+        }
+      }
+      if(candidate){marks.push(candidate);occupied.push(candidate.x)}
+    }
     const signature=(fifths>0?[5,0,7,2,9,4,11]:[11,4,9,2,7,0,5]).slice(0,abs(fifths))
     const altered=new Map()
     let measure=0
@@ -503,14 +754,26 @@
         altered.clear()
         while(bars[measure+1]<n.x)measure++
       }
-      const mark=marks.find(a=>a.n===n&&a.x>bars[measure]&&a.x>signEnd)
-      if(mark)altered.set(n.midi,mark.alter)
-      n.midi+=altered.get(n.midi)??(signature.includes(n.midi%12)?Math.sign(fifths):0)
+      for(const m of n.heads){
+        const mark=marks.find(a=>a.n===m&&a.x>bars[measure]&&a.x>signEnd)
+        if(mark){m.accidental=true;altered.set(m.midi,mark.alter)}
+        m.midi+=altered.get(m.midi)??(signature.includes(m.midi%12)?Math.sign(fifths):0)
+      }
+      n.keys=[...new Set(n.heads.map(h=>h.midi))].sort((a,b)=>a-b)
+      n.midi=n.keys.at(-1)
+      n.unit=n.dur
     }
     const events=notes.concat(rests).sort((a,b)=>a.x-b.x)
     // Augmentation dots are compact, detached and placed on a space
     // immediately after the head (above the note when it lies on a line).
     for(const [i,n] of events.entries()){
+      const stop=min(events[i+1]?.x??right,bars.find(b=>b>n.x)??right)
+      const dots=displacedDot(n,stop,true)
+      if(dots>=2){
+        n.dots=dots
+        n.dur*=2-2**(-dots)
+        continue
+      }
       const v=round((n.y-top)*2/g)
       const cy=top+g*(v%2?v:v-1)/2
       const lo=round(n.x+.88*g), hi=min(w-1,round(n.x+2.12*g),round((events[i+1]?.x??w)-.72*g))
@@ -534,19 +797,24 @@
       if(occupied.some(x=>abs(x-a)<.6*g))continue
       n.dur*=1.5
     }
-    const inner=bars.slice(1,-1).filter(x=>x>signEnd && x>events[0]?.x)
+    // An entrance in bar two does not erase the first, silent bar.
+    // Ignore the short vertical marks in the clef and time signature.
+    const first=min(events[0]?.x??right,...similes.map(m=>m.x))
+    const opening=bars.find(x=>starts.has(x)&&x<first&&!stops.has(x))
+    const inner=bars.slice(1,-1).filter(x=>x!==opening&&x>signEnd && (x>first ||
+      (meter||priorMeter) && x>max(signEnd+6*g,left+8*g)))
     const boundaries=[left,...inner,right]
     const [num,den]=(meter||priorMeter).split('/').map(Number)
     const beats=num*4/den
     // A dot can be separated from a chord by the width of a displaced head.
     // In a crowded column, test each detached dark run independently.
-    function displacedDot(n,nextX){
-      const lo=round(n.x+.9*g),hi=min(w-1,round(n.x+2.68*g),round(nextX-.63*g))
+    function displacedDot(n,nextX,multiple=false){
+      const lo=round(n.x+.86*g),hi=min(w-1,round(n.x+(multiple?4.2:2.68)*g),round(nextX-.63*g))
       const v=round((n.y-top)*2/g)
-      for(const off of [0,-1,1]){
+      for(const off of multiple?[0]:[0,-1,1]){
         const cy=top+g*((v%2?v:v-1)/2+off)
         const y0=round(cy-.34*g),y1=round(cy+.34*g)
-        let a=0,b=0,t=h,d=0,mass=0
+        let a=0,b=0,t=h,d=0,mass=0,count=0,last=0,spacing=0
         for(let x=lo;x<=hi;x++){
           let hits=0
           for(let y=y0;y<=y1;y++)if(!line[y] && dark(x,y)){hits++;t=min(t,y);d=max(d,y)}
@@ -558,10 +826,19 @@
             if(a>lo&&width>=.19*g&&width<.59*g&&height>=.19*g&&height<.59*g&&
               mass>.04*g*g&&mass>=.58*width*height&&abs((t+d)/2-cy)<.16*g&&
               max(width,height)<1.66*min(width,height)&&
-              !occupied.some(u=>abs(u-a)<.6*g))return true
+              !occupied.some(u=>abs(u-a)<.6*g)){
+              if(!multiple)return true
+              // Consecutive augmentation dots must share a baseline and
+              // spacing. Stop before the next note, accidental or bar.
+              const center=(a+b)/2,step=(center-last)/g
+              if(!count?center-n.x>1.95*g:step<.39||step>1.08||count>1&&abs(step-spacing)>.2)break
+              last=center;spacing=step
+              if(++count===4)break
+            }else if(multiple)break
             mass=0;t=h;d=0
           }
         }
+        if(multiple)return count
       }
       return false
     }
@@ -604,7 +881,7 @@
           const triplet=group.slice(k,k+3), excess=dur-beats
           if(cursor%min(1,2*excess))continue
           if(!triplet.every(n=>n.dur===excess)||!hasThree(triplet))continue
-          for(const n of triplet){n.dur*=2/3;n.tuplet=3}
+          for(const n of triplet){n.dur*=2/3;n.tuplet=3;n.tupletRatio=[3,2]}
           dur=beats
           break
         }
@@ -616,79 +893,245 @@
           break
         }
       }
-      measures.push({left,right,dur,group})
+      const signs={}
+      if(starts.has(left)||j===1&&opening!=null)signs.forward=true
+      if(stops.has(right))signs.backward=2
+      if(!group.length){
+        const repeat=similes.find(m=>m.n===1?m.x>left&&m.x<right:m.x===left||m.x===right)
+        if(repeat){
+          signs.repeatBars=repeat.n
+          dur=beats||4
+          group.push({x:(left+right)/2,y:top+2*g,midi:null,dur})
+        }
+      }
+      measures.push({left,right,dur,group,signs})
     }
-    return {bars:boundaries,measures,meter,fifths}
+    return {bars:boundaries,measures,meter,fifths,bass}
   }
 
-  function analyze({width:w,height:h,data},title='Melodía escaneada') {
+  // Paired systems have a common measure clock. A bass clef, vertical
+  // connector, and aligned bar lines are stronger evidence than mere proximity.
+  function joined(pixels,w,upper,lower){
+    const g=(upper.gap+lower.gap)/2, a=round(upper.top+4*upper.gap),b=round(lower.top)
+    if(b-a>10*g||b-a<1.7*g||abs(upper.left-lower.left)>1.8*g||abs(upper.right-lower.right)>1.8*g)return false
+    for(const bar of upper.bars){
+      let longest=0
+      for(let x=round(bar-.36*g);x<=round(bar+.36*g);x++){
+        let count=0
+        for(let y=a;y<=b;y++)count+=pixels[y*w+x]||0
+        longest=max(longest,count)
+      }
+      if(longest>.91*(b-a))return true
+    }
+    return false
+  }
+
+  // A longer voice keeps sounding under shorter notes in another voice.
+  // Split its duration on the written clock, keeping explicit per-key ties.
+  function sustain(system){
+    const holding=new Map()
+    let previous
+    for(const n of system.events){
+      const simultaneous=n.heads||[]
+      for(const [midi,{end,head}] of holding){
+        if(end<=n.at+1e-6||simultaneous.some(m=>m.midi===midi)){
+          holding.delete(midi)
+          continue
+        }
+        ;(previous.tieKeys??=[]).push(midi)
+        ;(n.keys??=[]).push(midi)
+        ;(n.heads??=[]).push({...head,x:n.x,held:true})
+        n.keys.sort((a,b)=>a-b)
+        n.midi=n.keys.at(-1)
+        if(previous.midi===midi && n.midi===midi)previous.tie=true
+      }
+      if(n.heads){
+        n.heads.sort((a,b)=>a.midi-b.midi)
+        n.y=n.heads.at(-1).y
+        for(const head of n.heads){
+          if(!head.held&&head.dur>n.unit&&head.dur>n.dur){
+            holding.set(head.midi,{head,end:n.at+head.dur})
+          }
+        }
+      }
+      previous=n
+    }
+    system.notes=system.events.filter(n=>n.midi!=null)
+  }
+  function analyze({width:w,height:h,data},title='Melodía escaneada',mode='auto',hints={}) {
     if (!Number.isInteger(w) || !Number.isInteger(h) || w<80 || h<30 || max(w,h)>3000 || w*h>maxPixels || data?.length!==4*w*h)
       fail('Usa una imagen nítida con un pentagrama completo y algo de margen.')
     const {pixels,rotation}=deskew(binarize(data,w,h),w,h)
     const {staff,line}=findStaves(pixels,w,h)
     // Keep a second, stricter threshold for counting beams and small dots
     // where compression can bridge two otherwise independent components.
+    let luminance=0
+    for(let i=0;i<data.length;i+=404)luminance+=data[i+1]
+    const negative=luminance/Math.ceil(data.length/404)<118
     const slope=Math.tan(rotation*Math.PI/180)
     const dark=(x,y)=>{
       const v=y+round(x*slope)-round(w*slope/2)
       if(v<0 || v>=h || x<0 || x>=w || !pixels[y*w+x])return false
       const k=(v*w+x)*4
-      return (data[k]+2*data[k+1]+data[k+2])<458
+      const shade=data[k]+2*data[k+1]+data[k+2]
+      return negative?shade>562:shade<458
     }
-    const systems=[],notes=[],events=[]
-    let at=0,meter='',bassSkipped=0, barBeats=4
+    const systems=[],notes=[],events=[],lower=[],lowerSystems=[],groups=[],form=[]
+    let at=0,meter='',bassSkipped=0,barBeats=4,lastUpper=null
+    if(/^(?:[1-9]|1[0-9])\/(?:2|4|8|16)$/.test(hints?.initialMeter)){
+      meter=hints.initialMeter
+      const [num,den]=meter.split('/').map(Number)
+      barBeats=num*4/den
+    }
     for (const [i,s] of staff.entries()) {
       const prev=staff[i-1], next=staff[i+1]
-      const upper=prev ? (s.top+prev.top+4*prev.gap)/2 : 0
-      const lower=next ? (s.top+4*s.gap+next.top)/2 : h
+      const above=prev ? (s.top+prev.top+4*prev.gap)/2 : 0
+      const below=next ? (s.top+4*s.gap+next.top)/2 : h
       const heads=staffNotes(pixels,w,h,line,s,dark)
-        .filter(n=>n.y>=upper&&n.y<lower).map(({x,y,midi,dur})=>({x,y,midi,dur}))
-      const found=symbols(pixels,w,h,line,s,heads,dark,meter)
-      if(found.bass){bassSkipped++;continue}
+        .filter(n=>n.y>=above&&n.y<below).map(({x,y,midi,dur,heads})=>({x,y,midi,dur,heads}))
+      const connected=lastUpper && joined(pixels,w,lastUpper,s)
+      const gapFrom=prev?(s.top-prev.top)/s.gap:Infinity, gapTo=next?(next.top-s.top)/s.gap:Infinity
+      const forceBass=mode==='pair'&&lastUpper&&(connected||gapFrom<14&&gapFrom<=gapTo+1.8)
+      const clef=typeof hints?.clefs==='function'?hints.clefs(s,i):hints?.clefs?.[i]
+      const found=symbols(pixels,w,h,line,s,heads,dark,meter,lastUpper?.fifths,!!forceBass,clef)
+      const aligned=lastUpper&&gapFrom<=15&&abs(s.left-lastUpper.left)<3*s.gap&&abs(s.right-lastUpper.right)<3*s.gap
+      const paired=!!(lastUpper&&(forceBass||connected||aligned&&found.bass))
+      if(paired&&mode==='upper'){bassSkipped++;lastUpper=null;continue}
       if(!meter&&found.meter){
         meter=found.meter
         const [u,d]=meter.split('/').map(Number)
         barBeats=u*4/d
       }
-      const system={...s,notes:heads,events:[],measures:[],bars:found.bars,fifths:found.fifths}
-      for(const {left,right,dur,group} of found.measures){
-        const start=at
-        // Preserve a possible anacrusis and unmetered fragments. Insert
-        // reviewable silence only for a deficit within measured music.
-        if(meter && dur<barBeats && at>0 && right-left>3*s.gap){
-          const x=((group.at(-1)?.x||left)+right)/2
-          group.push({x,y:s.top+2*s.gap,midi:null,dur:barBeats-dur,inferred:true})
-        }
-        for(const n of group){
-          n.at=at
-          events.push(n)
-          system.events.push(n)
-          if(n.midi!=null)notes.push(n)
-          at+=n.dur
-          if(abs(at*8-round(at*8))<1e-6)at=round(at*8)/8
-          if (at>4096 || events.length>10000) fail('Recorta la imagen y escanea un fragmento más corto.')
-        }
-        system.measures.push({left,right,at:start,dur:at-start})
+      const system={...s,notes:heads,events:[],measures:[],bars:found.bars,fifths:found.fifths,bass:found.bass}
+      // Decide which staves play together before setting either clock.
+      // A late right-hand entrance can otherwise look like an anacrusis
+      // and truncate the left hand's first measure.
+      if(paired){
+        system.pairedWith=systems.length-1
+        lowerSystems.push(system)
+        const pair=groups.at(-1)
+        pair.lower=system
+        pair.lowerSpans=found.measures
+        pair.bassEvents=found.measures.flatMap(m=>m.group)
+        lastUpper=null
+      }else{
+        systems.push(system)
+        groups.push({upper:system,spans:found.measures})
+        lastUpper=found.bass?null:system
       }
-      systems.push(system)
+    }
+    // Align a missing beat to a matching printed attack in the other hand.
+    // Without a reliable anchor, leave the inferred rest at the end.
+    function fill(row,other,staff,left,right,length,duration){
+      const missing=length-duration
+      if(missing<1e-6)return
+      let insert=row.length
+      if(other.length && abs(other.reduce((sum,n)=>sum+n.dur,0)-length)<1e-6){
+        let a=0,b=0,j=0
+        for(const [i,n] of row.entries()){
+          while(j<other.length && other[j].x<n.x-.85*staff.gap)b+=other[j++].dur
+          if(j===other.length)break
+          if(abs(other[j].x-n.x)<.85*staff.gap && abs(b-a-missing)<1e-6){insert=i;break}
+          a+=n.dur
+        }
+      }
+      const x=((row[insert-1]?.x??left)+(row[insert]?.x??right))/2
+      row.splice(insert,0,{x,y:staff.top+2*staff.gap,midi:null,dur:missing,inferred:true})
+    }
+    let count=0
+    function place(system,row,left,right){
+      let cursor=at
+      for(const n of row){
+        n.at=cursor
+        system.events.push(n)
+        cursor+=n.dur
+        if(abs(cursor*8-round(cursor*8))<1e-6)cursor=round(cursor*8)/8
+        if(cursor>4096||++count>10000)fail('Recorta la imagen y escanea un fragmento más corto.')
+      }
+      system.measures.push({left,right,at,dur:cursor-at})
+      return cursor
+    }
+    let pickupCandidate=0, balancedEnding=false
+    for(const pair of groups){
+      const {upper,spans,bassEvents=[],lower:bass}=pair
+      let start=0
+      for(const [j,span] of spans.entries()){
+        const {left,right,group,dur}=span
+        let end=start
+        while(end<bassEvents.length && (j===spans.length-1 || bassEvents[end].x<=right))end++
+        const below=bassEvents.slice(start,end)
+        start=end
+        const lowDur=below.reduce((sum,n)=>sum+n.dur,0)
+        const heard=max(dur,lowDur)
+        if(meter&&pair===groups[0]&&j===0&&heard<barBeats-1e-6)pickupCandidate=heard
+        // A short final bar is often the exact complement of a pickup.
+        // Only close the cycle when both outer durations add to one bar.
+        balancedEnding=pickupCandidate>0&&at>0&&pair===groups.at(-1)&&j===spans.length-1&&
+          abs(heard+pickupCandidate-barBeats)<1e-6
+        const measured=meter&&at>0&&right-left>3*upper.gap&&!balancedEnding
+        // Keep questionable extra attacks visible in the editor. Never
+        // discard one hand to force the meter inferred from the other.
+        const length=max(dur,measured?barBeats:0,lowDur)
+        fill(group,below,upper,left,right,length,dur)
+        if(bass){
+          fill(below,group,bass,left,right,length,lowDur)
+          place(bass,below,left,right)
+        }
+        const when=at
+        at=place(upper,group,left,right)
+        const lowerSpan=pair.lowerSpans?.[j]
+        const signs={...span.signs}
+        if(lowerSpan&&abs(lowerSpan.right-right)<upper.gap&&abs(lowerSpan.left-left)<upper.gap){
+          if(lowerSpan.signs.forward)signs.forward=true
+          if(lowerSpan.signs.backward)signs.backward=2
+          if(signs.repeatBars!==lowerSpan.signs.repeatBars)delete signs.repeatBars
+        }
+        form.push({at:when,dur:at-when,...signs})
+      }
+      sustain(upper)
+      events.push(...upper.events)
+      notes.push(...upper.notes)
+      if(bass){
+        sustain(bass)
+        lower.push(...bass.events)
+      }
     }
     if (!notes.length) fail('Encontré el pentagrama, pero no notas claras. Usa un recorte con más resolución o importa MusicXML.')
     const input={pixels,width:w,height:h,systems}
-    const pairs=root.EizyTies?.detect(input)||[]
-    for(const [a,b] of pairs){
-      if(a.midi===b.midi&&abs(a.at+a.dur-b.at)<1e-6&&notes[notes.indexOf(a)+1]===b)a.tie=true
-      else {a.slurStart=true;b.slurEnd=true}
+    for(const staves of [systems,lowerSystems]){
+      if(!staves.length)continue
+      const pairs=root.EizyTies?.detect({...input,systems:staves})||[]
+      for(const [a,b,keys] of pairs){
+        const common=keys??(a.midi===b.midi?[a.midi]:[])
+        if(common.length&&abs(a.at+a.dur-b.at)<1e-6){
+          // A tie can carry a written accidental across a barline. This
+          // changes only the continuation, not the key of its new measure.
+          for(const midi of common){
+            if(b.keys.includes(midi))continue
+            const source=a.heads.find(h=>h.midi===midi)
+            const target=b.heads.find(h=>!h.accidental&&source&&abs(source.y-h.y)<.01&&abs(h.midi-midi)===1)
+            if(!target)continue
+            target.midi=midi
+            b.keys=b.heads.map(h=>h.midi).sort((a,b)=>a-b)
+            b.midi=b.keys.at(-1)
+          }
+          a.tieKeys=[...new Set([...(a.tieKeys||[]),...common])].filter(m=>a.keys.includes(m)&&b.keys.includes(m))
+          if(a.midi===b.midi&&a.tieKeys.includes(a.midi))a.tie=true
+        }else {a.slurStart=true;b.slurEnd=true}
+      }
     }
     const ink=root.EizyChordOCR?.read({...input,rgba:data,rotation})||[]
     const warnings=[
-      'Lectura aproximada en clave de sol. Comprueba las figuras, las alteraciones, los silencios y las ligaduras.',
+      'Lectura óptica aproximada. Comprueba las figuras, las alteraciones, los silencios y las ligaduras.',
       (meter?'Se detectó '+meter:'Se propone 4/4')+' a 100 BPM. Verifica los cambios de compás y la tonalidad.'
     ]
-    if (events.some(n=>n.inferred)) warnings.push('Se añadieron silencios donde faltaban tiempos entre barras. Comprueba su posición.')
-    if (events.some(n=>n.tuplet)) warnings.push('Hay tresillos detectados. Comprueba su agrupación.')
-    if (meter && systems.some(s=>s.measures.some(m=>m.dur>barBeats))) warnings.push('Hay compases con más tiempos de los previstos. Revisa la separación de voces.')
+    if (events.some(n=>n.inferred)||lower.some(n=>n.inferred)) warnings.push('Se añadieron silencios donde faltaban tiempos entre barras. Comprueba su posición.')
+    if (events.some(n=>n.tuplet)||lower.some(n=>n.tuplet)) warnings.push('Hay tresillos detectados. Comprueba su agrupación.')
+    if (meter && systems.some(s=>s.measures.some(m=>m.dur>barBeats+1e-6))) warnings.push('Hay compases con más tiempos de los previstos. Revisa la separación de voces.')
     if (staff.some(s=>s.gap<8)) warnings.push('Imagen de baja resolución. Prueba una foto más cercana si faltan notas.')
-    if (bassSkipped) warnings.push('Se omitieron '+bassSkipped+' pentagramas en clave de fa.')
+    if (bassSkipped) warnings.push('Solo voz superior. Se omitieron '+bassSkipped+' pentagramas inferiores.')
+    if (lowerSystems.length) warnings.push('Se sincronizaron '+lowerSystems.length+' sistemas de dos pentagramas. Revisa las voces independientes y los acordes.')
+    if (lowerSystems.some(s=>!s.bass)) warnings.push('El pentagrama inferior se leyó en clave de sol. Si está en fa, elige el modo de dos manos y vuelve a leer.')
     if (systems.length>1) warnings.push('Se leyeron los pentagramas de arriba abajo. Comprueba la voz principal.')
     const fifths=systems.find(s=>s.fifths)?.fifths||0
     let key=root.EizyHarmonyImport.estimatedKey(notes)
@@ -702,10 +1145,15 @@
         key=local.filter(k=>k===minor).length>local.filter(k=>k===major).length?minor:major
       }
     }
-    return {title,meter:meter||'4/4',barBeats,key,bpm:100,beats:Math.ceil(at/barBeats)*barBeats,
-      notes,parts:[],partIndex:0,pickup:0,chords:[],warnings,scan:{staves:systems.length,rotation,fifths,systems,events,ink,bassSkipped}}
+    // A short first measure followed by a complete bar is a pickup.
+    // The next bar starts on its printed boundary, not at beat four.
+    const pickup=pickupCandidate&&(balancedEnding||systems.some(s=>s.measures.some(m=>
+      abs(m.dur-barBeats)<1e-6&&!s.events.some(n=>n.inferred&&n.at>=m.at&&n.at<m.at+m.dur))))?pickupCandidate:0
+    const beats=balancedEnding?at:pickup+Math.ceil((at-pickup-1e-6)/barBeats)*barBeats
+    return {title,meter:meter||'4/4',barBeats,key,bpm:100,beats,
+      notes,parts:[],partIndex:0,pickup,chords:[],warnings,scan:{form,staves:systems.length,rotation,fifths,systems,events,ink,bassSkipped,lower,lowerSystems,paired:lowerSystems.length}}
   }
-  async function read(file) {
+  async function read(file,mode='auto') {
     if (!supports(file) || !file.size) fail('Elige una imagen PNG, JPG o WebP de la partitura.')
     if (file.size>maxBytes) fail('La foto supera 16 MB. Recorta la parte de la melodía.')
     const b=new Uint8Array(await file.slice(0,12).arrayBuffer())
@@ -728,7 +1176,7 @@
       const pixels=ctx.getImageData(0,0,canvas.width,canvas.height)
       canvas.width=canvas.height=0
       const title=(file.name||'').replace(/\.[^.]*$/,'').replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,120)
-      return analyze(pixels,title||'Melodía escaneada')
+      return analyze(pixels,title||'Melodía escaneada',mode)
     } finally {
       image.removeAttribute('src')
       URL.revokeObjectURL(url)

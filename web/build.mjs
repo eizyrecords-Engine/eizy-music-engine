@@ -10,7 +10,8 @@ for (const name of files){
   assets[name]=extname(name)==='.mjs'?[mime['.mjs'],buf.toString('utf8'),true]:[mime[extname(name)],buf.toString('base64')]
 }
 const api=readFileSync('web/library.mjs','utf8').replaceAll('export ','')
-const worker=readFileSync('web/worker.mjs','utf8').replace("import { library } from './library.mjs'",api).replace('/*ASSET_MAP*/{}',()=>JSON.stringify(assets))
+  .replace("import '../studio/harmony-signs.js'",()=>readFileSync('studio/harmony-signs.js','utf8'))
+const worker=readFileSync('web/worker.mjs','utf8').replace("import { library } from './library.mjs'",()=>api).replace('/*ASSET_MAP*/{}',()=>JSON.stringify(assets))
 mkdirSync('dist/server',{recursive:true})
 writeFileSync('dist/server/index.js',worker)
 if(existsSync('.openai/hosting.json')){

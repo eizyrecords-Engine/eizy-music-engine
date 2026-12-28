@@ -59,3 +59,59 @@ test('A tie cannot span different systems or come from an incomplete bitmap',()=
   assert.deepEqual(detect({...image,systems:staff.notes.map(n=>({...staff,notes:[n]}))}),[])
   assert.deepEqual(detect({...image,pixels:[]}),[])
 })
+
+function stack(g,rows,bows,group,options={}){
+  const input=sheet(g,rows,bows,options)
+  const staff=input.systems[0], all=staff.notes
+  staff.notes=group.map((indices,at)=>{
+    const heads=indices.map(i=>all[i]).sort((a,b)=>a.midi-b.midi)
+    return {...heads.at(-1),at,heads,keys:heads.map(h=>h.midi)}
+  })
+  if(options.bar)staff.bars=[12*g]
+  return input
+}
+
+test('A repeated chord prolongs only the pitches with printed ties',()=>{
+  for(const g of [8,14]){
+    const rows=[[4,0],[4,1.5],[4,3.5],[20,0],[20,1.5],[20,3.5]]
+    const group=[[0,1,2],[3,4,5]]
+    const bows=[[0,3,-1,.38,.85],[2,5,1,.38,.85]]
+    const input=stack(g,rows,bows,group,{bar:true})
+    const [a,b]=input.systems[0].notes
+    assert.deepEqual(detect(input),[[a,b,[65,72]]])
+    assert.deepEqual(detect(stack(g,rows,[],group)),[])
+  }
+})
+
+test('A held inner pitch can tie from the lower key to the top of another chord',()=>{
+  const input=stack(12,[[4,0],[4,2],[18,2],[18,3.5]],[[1,2,1,.38,.76]],[[0,1],[2,3]])
+  const [a,b]=input.systems[0].notes
+  assert.deepEqual(detect(input),[[a,b,[68]]])
+  b.at=2
+  assert.deepEqual(detect(input).filter(p=>p[2]?.length),[])
+})
+
+test('Cross-bar ties carry the accidental of the source unless explicitly changed',()=>{
+  const input=stack(12,[[4,1.5],[20,1.5]],[[0,1,-1,.41,.87]],[[0],[1]],{bar:true})
+  const [a,b]=input.systems[0].notes
+  a.midi=a.heads[0].midi=a.keys[0]=70
+  a.heads[0].accidental=true
+  assert.deepEqual(detect(input),[[a,b,[70]]])
+  b.heads[0].accidental=true
+  assert.deepEqual(detect(input).filter(p=>p[2]?.length),[])
+})
+
+test('Sparse engraving can displace a repeated pitch by a second without tying its neighbour',()=>{
+  const input=stack(12,[[4,1.5],[5.1,2],[18,1.5],[19.1,2]],[[1,3,1,.39,.81]],[[0,1],[2,3]])
+  const [a,b]=input.systems[0].notes
+  assert.deepEqual(detect(input),[[a,b,[68]]])
+})
+
+test('A tie over a moving second voice is attached after the virtual split',()=>{
+  const input=stack(12,[[4,0],[4,2],[10,3],[18,0],[18,2]],[[0,3,-1,.42,1.14]],[[0,1],[2],[3,4]])
+  const [a,split,b]=input.systems[0].notes
+  Object.assign(split,{y:a.y,midi:a.midi})
+  split.heads.push({x:split.x,y:a.y,midi:a.midi,held:true})
+  split.keys.push(a.midi)
+  assert.deepEqual(detect(input),[[split,b,[a.midi]]])
+})

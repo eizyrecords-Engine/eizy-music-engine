@@ -19,14 +19,10 @@
   }
   function symbol(s){
     if(s.length>64)return null
-    const value=s.replace(/^\(([^()]+)\)$/,'$1').replace(/^([A-G][b#]?)mi(?=\d|$)/,'$1m')
-      .replace(/^([A-G][b#]?)ma(?=\d)/,'$1maj').replace(/([79]|\()-(5|9|13)/g,'$1b$2')
-      .replace(/([79]|\()\+(5|9|11)/g,'$1#$2').replace(/([A-G][b#]?)7\+$/,'$1maj7')
-      .replace(/maj/ig,'maj').replace(/dim/ig,'dim').replace(/sus/ig,'sus').replace(/alt/ig,'alt')
-      .replace(/aug/ig,'aug').replace(/add/ig,'add')
-    // Standalone lower-case letters are too ambiguous with lyrics.
-    if(!/^(?:[A-G]|N\.?C\.?$)/.test(value))return null
-    const c=parseChord(value)
+    // Keep the optical guard here. Interpretation of qualities, extensions
+    // and slash basses must be identical in typed and printed symbols.
+    if(!/^(?:\(?[A-G]|\(?N\.?C\.?\)?$)/.test(s))return null
+    const c=parseChord(s)
     if(!c)return null
     if(c.root===null)return 'N.C.'
     const name=c.tonic+c.suffix+(c.slash?'/'+c.slash:'')
@@ -43,7 +39,7 @@
       const words=Array.from(run.matchAll(/[^\s|‖]+/g))
       if(!words.length||words.some(([word])=>word.length>64||/[^A-Za-z\d.,#°øΔ+()/-]/.test(word)))continue
       if(words.some(([word])=>/[A-Za-z]{3,}/.test(word) &&
-        !symbol(word)&&!(/^(?:maj|major|mi|min|minor|dim|aug|sus|alt|omit|add)/i.test(word))))continue
+        !symbol(word)&&!(/^(?:maj|mi|dim|dom|aug|sus|alt|omit|add)/i.test(word))))continue
       for(const m of words){
         const t=m[0], a=x+w*m.index/run.length, b=a+w*t.length/run.length
         out.push({t,x:a,y,w:b-a,h,right:b,mid:y+h/2,optical:item.optical===true})
@@ -67,12 +63,15 @@
       let joined=a.t, edge=a.right, match=symbol(joined), stop=i
       for(let j=i+1;j<min(i+20,pieces.length);j++){
         const p=pieces[j]
-        if(p.x-edge>max(.7*g,a.h*.55))break
+        // An explicit separator or superscript can have a full space
+        // on either side in a PDF, e.g. “E♭ Δ9 / G” or “A7 (♭9, ♯11)”.
+        const continuation=/[/(,]$/.test(joined) || /^(?:[/(#b°øΔ+\d-]|maj|mi|sus|alt|add|omit|dim|dom|aug)/i.test(p.t)
+        if(p.x-edge>(continuation?max(1.15*g,.8*a.h):max(.7*g,a.h*.55)))break
         if(abs(p.mid-a.mid)>max(1.25*g,a.h*.82))break
         if(p.t===pieces[j-1].t && abs(p.x-pieces[j-1].x)<.1*g)continue
         // A capital letter starts a new chord unless it is a slash bass
         // or belongs to the N.C. mark. Qualities can have capitals too.
-        if(/^[A-GN]/.test(p.t) && !/^(?:DIM|AUG|ADD)/.test(p.t) &&
+        if(/^[A-GN]/.test(p.t) && !/^(?:dim|dom|aug|add)/i.test(p.t) &&
            !joined.endsWith('/') && !/^N\.?$/.test(joined))break
         joined+=p.t
         if(joined.length>64)break

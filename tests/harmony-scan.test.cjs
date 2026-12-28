@@ -6,7 +6,7 @@ const { read, supports, analyze } = require('../studio/harmony-scan.js')
 // Synthetic treble scale. Generate ink pixels directly, with neither a
 // pre-existing score image nor any browser/font dependencies on the runner.
 const pitches = [60,62,64,65,67,69,71,72]
-function sheet({rows=1, rise=0, dark=false, blank=false, empty=false, shade=false, gap=14, beam=false, rest=false, dot=false, four=false, tie=false, double=false}={}) {
+function sheet({rows=1, rise=0, dark=false, blank=false, empty=false, shade=false, gap=14, beam=false, rest=false, dot=false, four=false, tie=false, double=false, omit=[], connect=false}={}) {
   const width=40*gap, height=(12*rows+2)*gap
   const data=new Uint8ClampedArray(width*height*4)
   for (let y=0; y<height; y++) for (let x=0; x<width; x++) {
@@ -16,6 +16,7 @@ function sheet({rows=1, rise=0, dark=false, blank=false, empty=false, shade=fals
     if (staff<rows && u>=1 && u<=39 && !blank) {
       for (let line=0; line<5; line++) if (Math.abs(v-line)<.064) black=true
       if (v>=0 && v<=4 && [1,21,39].some(bar=>Math.abs(u-bar)<.07)) black=true
+      if (connect && Math.abs(u-1)<.07 && (staff%2?v<0:v>4)) black=true
       const k=Math.round((u-4)/4.5)
       if(four && u>1.4 && u<3.12 && v>=0 && v<4){
         const shape=['   ###  ','   ###  ','  ###   ','  ##    ',' ##  #  ',' ##  #  ','##  ##  ','########','    ##  ','    ##  ','    ##  ','   #### ']
@@ -23,7 +24,7 @@ function sheet({rows=1, rise=0, dark=false, blank=false, empty=false, shade=fals
       }
       if(rest && k===1){
         if(Math.abs(u-8.5)<.56&&v>=1.46&&v<2)black=true
-      }else if (k>=0 && k<8 && !empty && !(four && k===5)) {
+      }else if (k>=0 && k<8 && !empty && !omit.includes(staff*8+k) && !(four && k===5)) {
         const i=tie && k===1?0:staff%2?7-k:k
         const r=u-4-k*4.5, t=v-5+i*.5, up=i<6
         const half=!beam && !four && i===3, whole=!beam && !four && i===7
@@ -162,4 +163,59 @@ test('A second head on an upward shared stem selects the upper voice without add
   assert.equal(s.notes.length,8)
   assert.equal(s.notes[2].midi,72)
   assert.equal(s.notes[3].at,3)
+})
+
+
+test('Two-hand scan keeps every left-hand attack when the right hand enters on the second beat',()=>{
+  const {assemble,attacks}=require('../studio/harmony-reading.js')
+  const input=sheet({rows:2,four:true,double:true,omit:[0]})
+  const s=analyze(input,'Piano','pair')
+  assert.equal(s.scan.paired,1)
+  assert.deepEqual(s.scan.systems[0].measures.map(m=>m.at),[0,4])
+  assert.deepEqual(s.scan.lowerSystems[0].measures.map(m=>m.at),[0,4])
+  assert.equal(s.scan.events[0].inferred,true)
+  assert.equal(s.scan.events[0].midi,null)
+  assert.deepEqual(s.scan.events[2].keys,[64,72])
+  assert.equal(s.scan.events[2].dur,1)
+  assert.deepEqual(s.scan.lower.map(n=>n.midi),[52,50,48,47,45,41,40,null])
+  const score=assemble(s.scan.events,[],s.meter,s.scan.lower)
+  assert.equal(score.beats,8)
+  assert.deepEqual(attacks(score.written).filter(n=>n.at===2).map(n=>n.midi),[64,72])
+  assert.deepEqual(attacks(score.lower).map(n=>n.at),[0,1,2,3,4,5,6])
+})
+
+test('Two piano systems preserve missing left-hand beats. An upper-only scan skips connected staves.',()=>{
+  const input=sheet({rows:4,four:true,double:true,connect:true,omit:[9,24]})
+  const s=analyze(input,'Piano','pair')
+  assert.equal(s.scan.paired,2)
+  assert.equal(s.beats,16)
+  assert.deepEqual(s.scan.lower.map(n=>n.at),Array.from({length:16},(_,i)=>i))
+  assert.equal(s.scan.lower[1].midi,null)
+  assert.equal(s.scan.lower[2].midi,48)
+  assert.equal(s.scan.lower[8].midi,null)
+  assert.equal(s.scan.lower[9].midi,50)
+  const upper=analyze(input,'Voz','upper')
+  assert.equal(upper.scan.bassSkipped,2)
+  assert.equal(upper.scan.lower.length,0)
+  assert.deepEqual(upper.scan.events.map(n=>n.midi),s.scan.events.map(n=>n.midi))
+  assert.equal(analyze(input).scan.paired,2)
+})
+
+test('A real pickup shared by both hands is not padded to a whole measure',()=>{
+  const input=sheet({rows:2,four:true,omit:[0,1,8,9]})
+  const s=analyze(input,'Piano','pair')
+  assert.deepEqual(s.scan.systems[0].measures.map(m=>m.at),[0,2])
+  assert.deepEqual(s.scan.lowerSystems[0].measures.map(m=>m.at),[0,2])
+  assert.equal(s.scan.events[0].midi,64)
+  assert.equal(s.scan.lower[0].midi,48)
+})
+
+test('An empty first treble measure cannot erase a left-hand intro or the next bar',()=>{
+  const input=sheet({rows:2,four:true,omit:[0,1,2,3]})
+  const s=analyze(input,'Piano','pair')
+  assert.equal(s.beats,8)
+  assert.equal(s.scan.events[0].midi,null)
+  assert.equal(s.scan.events[0].dur,4)
+  assert.equal(s.scan.events[1].at,4)
+  assert.deepEqual(s.scan.lower.map(n=>n.midi),[52,50,48,47,45,41,40,null])
 })

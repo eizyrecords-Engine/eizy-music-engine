@@ -1,7 +1,9 @@
-/* EIZY Harmony: four sample-aligned mono stems. All times in the score are
+/* EIZY Harmony: sample-aligned mono stems. All times in the score are
    quarter notes. Acoustic multisamples and the reed model are rendered locally. */
 ;(function (root) {
   'use strict'
+  const signs=root.EizySigns||(typeof require==='function'&&require('./harmony-signs.js'))
+  const reading=root.EizyReading||(typeof require==='function'&&require('./harmony-reading.js'))
   const rate = 44100, tau = Math.PI * 2
   const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x))
   const near = x => Math.abs(x - Math.round(x)) < .00001
@@ -264,17 +266,18 @@
     }
   }
 
-  async function percussion(out, score, beat, groove, clave, pause, bank, feel) {
+  async function percussion(out, score, beat, groove, clave, pause, bank, feel,record,pulse) {
     if (groove === 'none') return
-    const playSample=player(bank,out)
+    const playSample=record||player(bank,out)
     const bar = score.barBeats || 4, pickup = score.pickup || 0
     const latin = groove === 'salsa' || groove === 'timba'
     const code = clave ?? (groove === 'timba' ? 'rumba23' : latin ? 'son23' : '')
     const strokes = claves[groove === 'clave' && !code ? 'son23' : code] || []
-    // Atril plays the Latin kit in double time up to 100 BPM. Do not
-    // accelerate a short bar into an unplayable pattern.
+    // Each Latin side has four pulses. Keep the legacy tempo-dependent
+    // phrasing only when reopening a take with no explicit subdivision.
+    const fixed = (latin || groove === 'clave') && (pulse === 'quarter' || pulse === 'eighth')
     const stride = latin && beat * bar >= rate * 2.4 ? 2 : 1
-    const span = bar / stride
+    const span = fixed ? (pulse === 'eighth' ? 2 : 4) : bar / stride
     const volume = { jazz: 1.78, bossa: 1.32, salsa: 1.37, timba: .88, clave: 1.18 }[groove]
     for (let b = 0; pickup + span * b < score.beats; b++) {
       const start = pickup + span * b, odd = b % 2, pair = Math.floor(b / 2)
@@ -314,7 +317,7 @@
         const play = (name, pos, level, ms = 6) => hit(name, pos * span / 4, level, ms)
         if (groove === 'salsa') salsa(play, three, pair, odd)
         else timba(play, three, pressure, cut)
-        if (cut) {
+        if (cut&&!record) {
           const end = Math.min(out.length, Math.round((start + span) * beat))
           const stop = Math.round((start + span * .75) * beat)
           const fade = Math.min(800, Math.round(span * beat / 24))
@@ -334,7 +337,7 @@
   // Reduce rare coincident kick/bell peaks without turning down the entire
   // arrangement. Unshifted lookahead, 4 ms attack, 47 ms recovery. Each
   // block's two boundary gains are bounded by its own unscaled peak.
-  async function levelKit(out, pause) {
+  async function levelKit(out, pause, channels=[out]) {
     const block = 64, n = Math.ceil(out.length / block)
     const gain = new Float32Array(n + 1).fill(1)
     for (let k = 0; k < n; k++) {
@@ -354,16 +357,90 @@
       if (k % 4096 === 0) await pause()
       if (gain[k] === 1 && gain[k + 1] === 1) continue
       const delta = (gain[k + 1] - gain[k]) / block
-      for (let j = 0, i = k * block; j < block && i + j < out.length; j++) {
-        out[i + j] *= gain[k] + delta * j
+      for(const data of channels)for (let j = 0, i = k * block; j < block && i + j < out.length; j++) {
+        data[i + j] *= gain[k] + delta * j
       }
     }
   }
 
+  // Only allocate individual layers on explicit transfer, after checking
+  // session capacity. Use the same linked limiter as the live drum bus.
+  async function salsaLayers(score,opts,length,fetchAudio){
+    const parts={}, sum=new Float32Array(length)
+    let next=Date.now()+16
+    async function pause(){
+      if(opts.signal?.aborted)throw new DOMException('Render cancelado','AbortError')
+      if(Date.now()>=next){
+        await new Promise(resolve=>setTimeout(resolve,0))
+        next=Date.now()+16
+      }
+    }
+    await root.EizySalsa.fill(sum,score,rate*60/opts.bpm,opts.salsa,pause,fetchAudio,parts,opts.pulse)
+    const channels=Object.values(parts)
+    await levelKit(sum,pause,channels)
+    const fade=Math.min(length,Math.round(rate*.009))
+    for(const x of channels)for(let i=0;i<fade;i++)x[length-1-i]*=smooth(i/fade)
+    return parts
+  }
+
+  // MIDI and audio use the same percussion pattern and microtiming.
+  async function drumNotes(score,options={},swing){
+    if(options.groove==='salsa'&&options.salsa)return root.EizySalsa.midi(score,options.salsa,options.pulse)
+    const keys={kick:36,pedal:36,hat:42,foot:44,ride:51,brush:38,snare:38,caja:40,aire:46,rim:37,
+      shake:70,clave:75,tap:62,mano0:60,mano1:62,mano2:61,tumba:64,tumbaB:64,hembra:63,
+      hembraB:63,macho:65,grave:66,guir0:74,guir1:73,mambo:56,mamboTip:56,bongo:56,bongoTip:56,
+      high:60,low:61,rimAccent:37}
+    const notes=[],beat=rate*60/(options.bpm??score.bpm??100)
+    await percussion({length:Math.round(score.beats*beat)},score,beat,options.groove||'none',options.clave,
+      async()=>{},null,swing,(name,start,level,gain)=>{
+        const midi=keys[name]??(name.startsWith('paila')?65:37)
+        notes.push({at:start/beat,dur:.075,midi,velocity:gain})
+      },options.pulse)
+    return notes
+  }
+  // Flatten ties before swing. One common clock preserves simultaneous
+  // attacks in the two written parts, including opposite-hand tuplets.
+  function hands(score,take={},options={}){
+    const two=!!(take.source||take.keepLower)&&!!score.lower?.length
+    const lead=score.written?.length?reading.attacks(score.written):(score.notes||[])
+    const low=two?reading.attacks(score.lower):[]
+    const rows=phrase({...score,notes:lead.concat(low)},options.swing)
+    const voiced=(staff,events,offset)=>{
+      if(!staff?.length||!events.length)return events
+      const played=signs.perform(staff,events,score.key)
+      if(played===events)return rows.slice(offset,offset+events.length)
+      // Apply the shared swing boundary to each decorated attack in its
+      // original slot. A trill must not cancel swing in the other hand.
+      if(!options.swing||Number(options.swing)===50)return played
+      const grid=new Map()
+      events.forEach((n,i)=>{grid.set(n.at,rows[i+offset].at);grid.set(n.at+n.dur,rows[i+offset].at+rows[i+offset].dur)})
+      const points=[...grid.keys()].sort((a,b)=>a-b)
+      const move=t=>{
+        let lo=0,hi=points.length-1
+        if(t<=points[lo])return grid.get(points[lo])
+        if(t>=points[hi])return grid.get(points[hi])
+        while(hi-lo>1){const m=(lo+hi)>>1;if(points[m]<=t)lo=m;else hi=m}
+        const a=points[lo],b=points[hi]
+        return grid.get(a)+(t-a)*(grid.get(b)-grid.get(a))/(b-a)
+      }
+      return played.map(n=>({...n,at:move(n.at),dur:move(n.at+n.dur)-move(n.at)}))
+    }
+    return {lead:score.written?.length?voiced(score.written,lead,0):rows.slice(0,lead.length),lower:voiced(score.lower,low,lead.length)}
+  }
+  // A missing lane means sustained chords, an empty lane means silence.
+  // Share the played grid with the MIDI writer, including bass gate lengths.
+  function accompaniment(score,take){
+    const chords=take.chords||[]
+    const swing=rows=>phrase({...score,notes:rows},take.swing)
+    return {
+      piano:take.source&&!take.addPiano?[]:take.piano?swing(take.piano):chords,
+      bassLine:(take.source&&!take.addBass)||take.keepLower?[]:take.bassLine?swing(take.bassLine):chords
+    }
+  }
   async function render(score, arrangement, options = {}) {
     const bpm = Number(options.bpm ?? score.bpm ?? 100), seconds = score.beats * 60 / bpm
     const tuning = Number(options.tuning ?? 432), up = Number(options.octave ?? 0)
-    const { instrument = 'piano', groove = 'none', clave, signal } = options
+    const { instrument = 'piano', lowerInstrument='piano', groove = 'none', clave, signal } = options
     const bar = score.barBeats ?? 4, pickup = score.pickup ?? 0
     if (![bar, pickup, score.beats].every(Number.isFinite) ||
         !(bpm >= 24 && bpm <= 400) || !(seconds * rate >= 2 && seconds <= 300) ||
@@ -371,7 +448,7 @@
       throw Error('Selecciona un fragmento de hasta cinco minutos y revisa el tempo y el compás.')
     }
     if (![432, 440, 444].includes(tuning) || ![0, 1].includes(up) ||
-        !['piano', 'sax'].includes(instrument) || !['none', 'jazz', 'bossa', 'timba', 'salsa', 'clave'].includes(groove) ||
+        !['piano', 'sax','bass'].includes(instrument)||!['piano','sax','bass'].includes(lowerInstrument) || !['none', 'jazz', 'bossa', 'timba', 'salsa', 'clave'].includes(groove) ||
         (clave != null && clave !== '' && (typeof clave !== 'string' || !Object.hasOwn(claves, clave)))) {
       throw Error('Revisa los ajustes de sonido de Harmony.')
     }
@@ -381,23 +458,41 @@
     check()
     const beat = rate * 60 / bpm, length = Math.round(seconds * rate)
     const stem = () => new Float32Array(length)
-    const lead = stem(), piano = stem(), bass = stem(), drums = stem()
+    const {lead:notes,lower:low}=hands(score,arrangement,options)
+    // During a live pulse switch the lead and written lower hand are
+    // immutable. Reuse them without applying gain or the end fade twice.
+    const keep=options.writtenStems
+    const reuse=keep?.lead?.length===length&&(!low.length||keep?.lower?.length===length)
+    const lead=reuse?keep.lead:stem(),piano=arrangement.source&&!arrangement.addPiano?null:stem(),bass=(arrangement.source&&!arrangement.addBass)||arrangement.keepLower?null:stem()
+    const lower=low.length?(reuse?keep.lower:stem()):null,drums=stem()
     const bank=await instruments.load()
     check()
-    const reeds = new Map(), notes = phrase(score, options.swing)
-    const chords = arrangement.chords || []
+    const reeds = new Map()
+    const samples=root.EizyBank||(typeof require==='function'&&require('./harmony-bank.js'))
+    const players={}
+    for(const id of ['sax','piano','bass']){
+      const local=options.localBanks?.[id]
+      if(local)players[id]=samples.player(local)
+    }
+    const played = accompaniment(score,arrangement)
     const toSample = t => Math.round(clamp(t, 0, score.beats) * beat)
-    function note(out, midi, at, dur, volume, gate=1, soft=false, delay=0) {
+    function note(out, midi, at, dur, volume, gate=1, soft=false, delay=0, velocity=1) {
       if (!Number.isFinite(midi) || !Number.isFinite(at) || !Number.isFinite(dur) || !(dur > 0)) return
       const start = toSample(at)+delay, count = toSample(at + dur) - start
       if (count < 2) return
       const f = tuning * 2 ** ((midi - 69) / 12 + up)
       if (f < 8 || f >= rate * .45) return
-      if (out === lead && instrument === 'sax') {
-        if (!reeds.has(f)) reeds.set(f, [reed(f, false), reed(f, true)])
-        return playReed(out, start, count, f, volume, reeds.get(f), pause)
+      const timbre=out===lead?instrument:out===lower?lowerInstrument:out===bass?'bass':'piano'
+      const region=players[timbre]?.(midi+12*up,velocity)
+      if(region){
+        samples.strike(region,out,midi+12*up,tuning,start,count,gate,volume)
+        return
       }
-      keyStroke(out,bank,midi+12*up,out===bass,soft,tuning,start,count,volume,gate)
+      if (timbre === 'sax') {
+        if (!reeds.has(f)) reeds.set(f, [reed(f, false), reed(f, true)])
+        return playReed(out, start, Math.max(2,Math.round(count*gate)), f, volume, reeds.get(f), pause)
+      }
+      keyStroke(out,bank,midi+12*up,timbre==='bass',soft,tuning,start,count,volume,gate)
     }
     // Yield between batches on the main thread and respect changes of take.
     let next = Date.now() + 16
@@ -408,32 +503,44 @@
       check()
       next = Date.now() + 16
     }
-    for (const n of notes) {
-      await note(lead, n.midi, n.at, n.dur, instrument === 'sax' ? .128 : .445)
+    if(!reuse)for(const [rows,out,timbre] of [[notes,lead,instrument],[low,lower,lowerInstrument]]){
+      let count=1
+      for(let i=0;i<rows.length;i++){
+        const n=rows[i]
+        if(!i||rows[i-1].at!==n.at){
+          count=1
+          while(rows[i+count]?.at===n.at)count++
+        }
+        const level=timbre==='sax'?.128:timbre==='bass'?.25:.445
+        await note(out,n.midi,n.at,n.dur,level*(n.velocity??1)/Math.sqrt(count),n.gate??1,false,0,n.velocity??1)
+        await pause()
+      }
+    }
+    for (const c of played.bassLine) {
+      note(bass,c.bass,c.at,c.dur,.235*(c.velocity??1),c.gate??.90,false,0,c.velocity??1)
       await pause()
     }
-    const swung=events=>phrase({notes:events,beats:score.beats,pickup,meter:score.meter},arrangement.swing)
-    for (const c of (arrangement.bassLine ? swung(arrangement.bassLine) : chords)) {
-      note(bass,c.bass,c.at,c.dur,.235*(c.velocity??1),c.gate??.90)
-      await pause()
-    }
-    for (const c of (arrangement.piano ? swung(arrangement.piano) : chords)) {
+    for (const c of played.piano) {
       const hand = c.voicing || []
-      const level=.40 * (c.velocity??1)/Math.sqrt(Math.max(1,hand.length))
+      // The softer piano samples are quieter. Preserve the body of the
+      // chord without returning to the brighter attack layer.
+      const level=(c.softChord?.51:.40) * (c.velocity??1)/Math.sqrt(Math.max(1,hand.length))
       for (let k=0;k<hand.length;k++) {
-        const delay=arrangement.piano?Math.min(k*39,Math.floor(c.dur*beat*.09)):0
-        note(piano,hand[k],c.at,c.dur,level*(k===hand.length-1?1.03:.95),c.gate??1,
-          (c.velocity??1)<.88,delay)
+        const delay=arrangement.piano&&!c.writtenHit?Math.min(k*(c.softChord?190:39),Math.floor(c.dur*beat*.09)):0
+        note(piano,hand[k],c.at,c.dur,level*(c.softChord?(k===0?.82:k===hand.length-1?.97:.91):k===hand.length-1?1.03:.95),c.gate??1,
+          (c.velocity??1)<.88,delay,c.velocity??1)
       }
       await pause()
     }
     check()
-    await percussion(drums,score,beat,groove,clave,pause,bank,arrangement.swing)
+    if(groove==='salsa'&&options.salsa)await root.EizySalsa.fill(drums,score,beat,options.salsa,pause,undefined,null,options.pulse)
+    else await percussion(drums,score,beat,groove,clave,pause,bank,arrangement.swing,null,options.pulse)
     if (groove !== 'none') await levelKit(drums, pause)
     // Per-stem ceilings keep the level stable between rests and guarantee
     // headroom even with all four faders at unity and centered.
     const block = 262144
-    for (const [x, ceiling] of [[lead, .248], [piano, .217], [bass, .195], [drums, .285]]) {
+    for (const [x, ceiling] of [[lead, .248], [piano, .217], [bass, .195], [drums, .285], [lower,.210]]) {
+      if(!x||reuse&&(x===lead||x===lower))continue
       check()
       let peak = 0
       for (let start = 0; start < x.length; start += block) {
@@ -453,9 +560,9 @@
       for (let i = 0; i < fade; i++) x[x.length - 1 - i] *= smooth(i / fade)
       await pause()
     }
-    return { lead, piano, bass, drums }
+    return {lead,piano,bass,drums,...(lower?{lower}:{})}
   }
 
-  root.EizyHarmonyAudio = { render, phrase }
+  root.EizyHarmonyAudio = { render, phrase, hands, drumNotes, accompaniment, levelKit, salsaLayers }
   if (typeof module !== 'undefined') module.exports = root.EizyHarmonyAudio
 })(globalThis)

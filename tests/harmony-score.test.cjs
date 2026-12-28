@@ -169,3 +169,103 @@ test('Only a barline subdivides a written duration. Invalid, unmatched marks sta
   const orphan={...study,written:[{at:0,dur:4,midi:60,tie:true,slurStart:true},{at:4,dur:4,midi:null}]}
   assert.doesNotMatch(part(xml(orphan,take),1),/<tie |<slur /)
 })
+
+const grand={
+  ...study,chords:chords.map(({at,name,dur})=>({at,name,dur})),
+  written:[
+    {at:0,dur:1,midi:70,keys:[65,70],slurStart:true},
+    {at:1,dur:1,midi:71,keys:[62,71],slurEnd:true},
+    {at:2,dur:2,midi:73,keys:[65,69,73],tieKeys:[69]},
+    {at:4,dur:2,midi:74,keys:[69,74],tie:true},
+    {at:6,dur:2,midi:74,keys:[69,74]}
+  ],
+  lower:[
+    {at:0,dur:2,midi:48,keys:[36,48],tieKeys:[36]},
+    {at:2,dur:2,midi:45,keys:[36,45],slurStart:true},
+    {at:4,dur:1,midi:46,slurEnd:true},
+    {at:5,dur:3,midi:null}
+  ]
+}
+
+test('Piano source preserves fourths, sixths, chords and simultaneous hands independently of comping',()=>{
+  const before=structuredClone(grand)
+  const source={...take,source:true}
+  const bars=measures(grand,source)
+  assert.equal(bars[0].parts.length,2)
+  assert.equal(bars[0].height,241)
+  assert.deepEqual(bars[0].parts[0].map(n=>n.keys),[[65,70],[62,71],[65,69,73]])
+  assert.deepEqual(bars[0].parts[1].map(n=>n.keys),[[36,48],[36,45]])
+  assert.deepEqual(bars[0].register.map(n=>n.bass),[false,true])
+  assert.match(clefs('4/4',bars[0].register),/height:241px/)
+  for(const [i,bar] of bars.entries()){
+    const svg=barSvg(bar,i+1,grand.key,bar.minScale)
+    assert.doesNotMatch(svg,/NaN|Infinity|undefined|#83dbc9/)
+    assert.match(svg,/class="h-slur".+?stroke="#d5b2fb"/)
+    assert.match(svg,/height:241px/)
+    for(const staff of bar.parts)assert.equal(staff.reduce((sum,n)=>sum+n.d,0),1920)
+  }
+  const text=xml(grand,source,{instrument:'sax',lowerInstrument:'bass'})
+  assert.equal(count(text,/<part id=/g),2)
+  assert.match(text,/<group-symbol>brace<\/group-symbol>/)
+  assert.match(text,/<midi-channel>1<\/midi-channel><midi-program>66</)
+  assert.match(text,/<midi-channel>2<\/midi-channel><midi-program>33</)
+  assert.doesNotMatch(text,/<transpose|Voicings/)
+  assert.equal(count(part(text,1),/<chord\/>/g),6)
+  assert.equal(count(part(text,2),/<chord\/>/g),2)
+  assert.match(part(text,2),/<sign>F<\/sign><line>4/)
+  assert.deepEqual(before,grand)
+})
+
+test('A half-tied chord holds only the matching note even if it changes its index in the next chord',()=>{
+  const source={source:true}
+  const bars=measures(grand,source,12)
+  assert.deepEqual(bars[0].parts[0][2].outKeys,[81])
+  assert.deepEqual(bars[1].parts[0][0].inKeys,[81])
+  assert.deepEqual(bars[1].parts[0][0].outKeys,[81,86])
+  assert.deepEqual(bars[0].parts[1][1].inKeys,[48])
+  assert.equal(bars[0].parts[1][1].from,false)
+  const exported=xml(grand,source)
+  for(const type of ['start','stop']){
+    const re=new RegExp('<tie type="'+type+'"','g')
+    assert.equal(count(part(exported,1),re),3)
+    assert.equal(count(part(exported,2),re),1)
+  }
+  assert.equal(count(barSvg(bars[0],1,'C',100),/stroke-width="1.55"/g),2)
+  const moving={...grand,written:[{at:0,dur:2,keys:[60,64,67],midi:67,tieKeys:[67]},
+    {at:2,dur:2,keys:[67],midi:67}]}
+  const [bar]=measures(moving,source)
+  assert.doesNotMatch(barSvg(bar,1,'C',90),/NaN|Infinity|undefined/)
+  assert.equal(count(part(xml(moving,source),1),/<tie type="start"/g),1)
+})
+
+test('A single original staff has no fabricated bass or harmonies. The left hand may enter late.',()=>{
+  const single={...grand,chords:[],lower:[]}
+  const source={...take,source:true}
+  const [one]=measures(single,source)
+  assert.equal(one.height,138)
+  assert.equal(one.parts.length,1)
+  assert.match(barSvg(one,1,'C',70),/height:138px/)
+  assert.equal(count(xml(single,source),/<part id=/g),1)
+  assert.doesNotMatch(xml(single,source),/<harmony>|Voicings|Mano izquierda/)
+  const late={...grand,lower:grand.lower.slice(2)}
+  const bars=measures(late,source)
+  assert.equal(bars[0].parts[1][0].fullRest,true)
+  assert.deepEqual(attacks(bars,1),[4])
+  assert.doesNotMatch(barSvg(bars[0],1,'C',80),/undefined|NaN/)
+})
+
+test('Retaining the original lower staff in B replaces the generated bass and leaves the piano part untouched',()=>{
+  const kept={...take,keepLower:true}
+  const bars=measures(grand,kept)
+  assert.equal(bars[0].height,344)
+  assert.deepEqual(bars[0].parts[0].map(n=>n.keys),[[65,70],[62,71],[65,69,73]])
+  assert.deepEqual(attacks(bars,1),piano.map(n=>n.at))
+  assert.deepEqual(attacks(bars,2),[0,2,4])
+  assert.equal(bars[0].register[2].bass,true)
+  const text=xml(grand,kept,{lowerInstrument:'sax'})
+  assert.match(text,/<part-name>Mano izquierda<\/part-name>/)
+  assert.match(text,/<midi-channel>3<\/midi-channel><midi-program>66</)
+  assert.equal(count(part(text,3),/<pitch>/g),5)
+  assert.equal(count(part(text,2),/<pitch>/g),count(part(xml(grand,take),2),/<pitch>/g))
+  assert.deepEqual(attacks(measures(grand,take),2),bassLine.map(n=>n.at))
+})
