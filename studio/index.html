@@ -10,6 +10,10 @@
   <script defer src="dsp.js"></script>
   <script defer src="formats.js"></script>
   <link rel="stylesheet" href="harmony.css">
+  <link rel="stylesheet" href="eizy.css">
+  <script defer src="harmony-model.js"></script>
+  <script defer src="harmony-library.js"></script>
+  <script defer src="harmony-scan.js"></script>
   <script defer src="harmony-import.js"></script>
   <script defer src="harmony-engine.js"></script>
   <script defer src="harmony-audio.js"></script>
@@ -19,13 +23,15 @@
 </head>
 <body>
   <header>
-    <div class="brand"><img src="mark.svg" alt="">EIZY <b>STUDIO</b></div>
+    <div class="brand"><img src="marca.svg" alt="EIZY"><b>STUDIO</b></div>
     <div class="workspaces" role="group" aria-label="Área de trabajo">
       <button id="mixTab" data-icon="wave" aria-pressed="true">Multipista</button>
       <button id="harmonyTab" data-icon="piano" aria-pressed="false">Harmony</button>
+      <button id="libraryTab" data-icon="book">Biblioteca</button>
+      <button id="worldTab" data-icon="world">Mundo</button>
     </div>
     <div class="grow"></div>
-    <span class="local"><i></i>Sesión local</span>
+    <span class="local" id="saveState" role="status">Sesión local</span>
     <button id="open" data-icon="open" title="Abrir sesión .eizy">Abrir</button>
     <button id="save" data-icon="save" data-needs="track">Guardar</button>
     <button id="help" class="square" data-icon="help" aria-label="Guía y atajos" title="Guía y atajos"></button>
@@ -159,14 +165,16 @@
     </div>
     <section id="harmony" hidden aria-label="Sesión de EIZY Harmony">
       <div class="h-head">
-        <div class="h-identity"><small>EIZY <b>HARMONY</b></small><h1 id="h-title"></h1></div>
+        <div class="h-identity"><small>ATRIL <i></i> EIZY HARMONY</small><h1 id="h-title"></h1></div>
         <select id="h-part" aria-label="Parte de melodía" hidden></select>
         <div class="h-actions">
-          <button id="h-load" class="outline" data-icon="open" title="MusicXML, MXL o MIDI">Abrir partitura</button>
+          <button id="h-load" class="outline" data-icon="open" title="MusicXML, MXL, MIDI o imagen">Abrir partitura</button>
+          <button id="h-scan" class="outline" data-icon="scan" title="Arrastra una imagen o elige una foto">Escanear</button>
           <button id="h-out" class="outline" data-icon="download" title="Descargar el arreglo en MusicXML">MusicXML</button>
           <button id="h-send" class="primary" data-icon="layers">A multipista</button>
         </div>
-        <input type="file" id="h-file" accept=".musicxml,.xml,.mxl,.mid,.midi" hidden>
+        <input type="file" id="h-file" accept=".musicxml,.xml,.mxl,.mid,.midi,image/png,image/jpeg,image/webp" hidden>
+        <input type="file" id="h-image" accept="image/png,image/jpeg,image/webp" hidden>
       </div>
       <div class="h-controls panel" role="group" aria-label="Transporte de Harmony">
         <div class="row">
@@ -211,6 +219,11 @@
             <div class="h-chord"><small id="h-current"></small><strong id="h-symbol"></strong><div id="h-voices"></div></div>
             <div id="h-keys" aria-label="Teclado del arreglo"></div>
           </div>
+          <div class="h-feedback">
+            <button id="h-learn" data-icon="heart" title="Aprender de las voces de este acorde">Me gusta</button>
+            <button id="h-again" data-icon="reset" title="Aprender del rechazo y volver a distribuir las voces">Otra posición</button>
+            <div class="grow"></div><button id="h-profile" data-icon="sliders">Mi sonido</button>
+          </div>
         </div>
         <aside class="panel h-mixer">
           <div class="panel-title"><span data-icon="sliders"></span> Mezcla<div class="grow"></div><button id="h-reset" data-icon="reset" class="square" aria-label="Restaurar niveles y solos"></button></div>
@@ -232,6 +245,55 @@
         <span id="h-message" role="status"></span><div class="grow"></div>
         <details id="h-warnings" hidden><summary id="h-summary"></summary><ul id="h-list"></ul></details>
       </footer>
+      <div id="h-drop-tip">Suelta tu partitura aquí</div>
+      <dialog id="h-photo">
+        <div class="panel-title">Escanear partitura<div class="grow"></div><button class="square" aria-label="Cerrar" data-icon="x" data-dismiss></button></div>
+        <div class="inside">
+          <button id="h-pick" class="photo-drop" data-icon="scan">Elegir foto o arrastrar imagen</button>
+          <p>Recorta una melodía impresa en clave de sol. Usa una foto recta y nítida en PNG, JPG o WebP de hasta 16 MB.</p>
+          <p>El lector estima alturas y duraciones en 4/4. Revisa las alteraciones, los silencios y el ritmo antes de rearmonizar. La imagen se procesa en tu dispositivo.</p>
+          <p id="h-scan-state" role="status"></p>
+        </div>
+      </dialog>
+      <dialog id="h-review">
+        <div class="panel-title">Revisar lectura<div class="grow"></div><button data-dismiss data-icon="x" class="square" aria-label="Cancelar"></button></div>
+        <div class="inside">
+          <img id="h-source" alt="Partitura que estás revisando">
+          <p id="h-detected"></p>
+          <div class="review-tools"><label>Tonalidad<select id="h-scan-key"></select></label><label>Compás<select id="h-scan-time"><option>4/4</option><option>3/4</option><option>2/4</option><option>6/8</option></select></label><button id="h-add" data-icon="plus">Nota</button></div>
+          <div id="h-notes"></div>
+          <p id="h-check" role="status"></p>
+          <div class="dialog-actions"><button data-dismiss>Cancelar</button><button id="h-apply" class="primary">Rearmonizar y guardar</button></div>
+        </div>
+      </dialog>
+      <dialog id="h-personal">
+        <div class="panel-title">Mi sonido<div class="grow"></div><button data-dismiss data-icon="x" class="square" aria-label="Cerrar"></button></div>
+        <div class="inside"><h3>Voicings del Atril</h3>
+        <p>El modelo evalúa la distancia entre las voces, el espacio para la melodía y el movimiento al siguiente acorde. Las reglas de armonía limitan las posiciones que puede elegir.</p>
+        <p>Selecciona un acorde de B y pulsa «Me gusta» para favorecer distribuciones similares. «Otra posición» reduce su preferencia y busca una alternativa. Si el registro es estrecho, puede conservar la misma posición.</p>
+        <p id="h-rating" role="status"></p><div class="dialog-actions"><button id="h-forget" class="outline">Reiniciar preferencias</button><button data-dismiss class="primary">Volver</button></div></div>
+      </dialog>
+      <dialog id="h-shelf">
+        <div class="panel-title"><img src="marca.svg" alt="EIZY"><h2 id="h-shelf-title"></h2><div class="grow"></div><button data-dismiss data-icon="x" class="square" aria-label="Cerrar"></button></div>
+        <div class="inside">
+          <div class="shelf-nav"><button id="h-own">Mi biblioteca</button><button id="h-world">EIZY Mundo</button></div>
+          <p id="h-store-info"></p><p id="h-shelf-status" role="status"></p>
+          <div class="shelf-tools"><button id="h-save" class="primary" data-icon="save">Guardar arreglo</button><a id="h-login" target="_top" hidden>Iniciar sesión</a></div>
+          <div id="h-shelf-items"></div>
+          <div class="dialog-actions"><button id="h-prev" hidden>Anterior</button><button id="h-next" hidden>Siguiente</button></div>
+        </div>
+      </dialog>
+      <dialog id="h-publish">
+        <div class="panel-title">Compartir en EIZY Mundo<div class="grow"></div><button data-dismiss data-icon="x" class="square" aria-label="Cancelar"></button></div>
+        <form class="inside" id="h-public-form">
+          <h3 id="h-public-title"></h3>
+          <p>Todos podrán ver y descargar las notas, el cifrado y los ajustes de esta versión. La foto y tu correo quedan fuera. Los cambios posteriores se guardan en privado.</p>
+          <label>Nombre artístico<input id="h-author" maxlength="40" autocomplete="off" required></label>
+          <label class="rights"><input id="h-rights" type="checkbox" required> Soy autor o tengo autorización para publicar esta partitura.</label>
+          <p id="h-pub-status" role="status"></p>
+          <div class="dialog-actions"><button data-dismiss type="button">Cancelar</button><button class="primary" type="submit">Publicar versión</button></div>
+        </form>
+      </dialog>
       <dialog id="h-dialog">
         <form id="h-form">
           <div class="panel-title">Editar el cifrado base<div class="grow"></div><button type="button" class="square" id="h-close" aria-label="Cerrar" data-icon="x"></button></div>
@@ -248,8 +310,9 @@
     <div class="panel-title">Guía de EIZY Studio<div class="grow"></div><button id="close" class="square" data-icon="x" aria-label="Cerrar"></button></div>
     <div class="inside">
       <h3>EIZY Harmony</h3>
-      <p>Abre una partitura MusicXML, MXL o MIDI, o envía una transcripción desde Multipista. Elige la parte que lleva la melodía. Si faltan acordes, revisa el cifrado estimado con «Editar base».</p>
+      <p>Arrastra una imagen de una melodía impresa y corrige la lectura, abre una partitura MusicXML, MXL o MIDI, o envía una transcripción desde Multipista. Elige la parte que lleva la melodía. Si faltan acordes, revisa el cifrado estimado con «Editar base».</p>
       <p>Alterna A y B para comparar en el mismo punto. Pulsa un acorde para oír desde ahí. Usa M para silenciar o S para aislar. MusicXML conserva las notas del arreglo. «A multipista» añade el audio al inicio de la sesión y permite guardar la mezcla en .eizy.</p>
+      <p>Las lecturas nuevas se guardan en privado en Biblioteca. Con sesión iniciada se guardan en tu cuenta. Sin sesión, solo en este navegador. Para compartir una versión concreta, pulsa Publicar en tu biblioteca.</p>
       <h3>Tu primera mezcla</h3>
       <p>Elige «Probar demo» o arrastra tus archivos. Usa Espacio para reproducir y pulsa sobre una onda para moverte. M silencia y S deja una pista en solo. Ajusta volumen, panorama e inicio por pista.</p>
       <p>Con audífonos puestos, pulsa el círculo rojo para grabar una toma sobre las pistas activas. Vuelve a pulsarlo para terminar. Ajusta el inicio si el micrófono introduce latencia.</p>

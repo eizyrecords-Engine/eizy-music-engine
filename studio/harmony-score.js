@@ -6,7 +6,7 @@
   const tick = n => Math.round(n * ticks)
   const letters = 'CDEFGAB', solfege = ['Do','Re','Mi','Fa','Sol','La','Si']
   const escape = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-  const colors = ['#ff8295', '#b99cff', '#62d4c2']
+  const colors = ['#ff9ab6', '#d5b2fb', '#83dbc9']
   function pitch(m, key) {
     const sharp = /#|^(G|D|A|E|B)$|^(E|B)m$/.test(key)
     const step = (sharp ? 'CCDDEFFGGAAB' : 'CDDEEFGGAABB')[m % 12]
@@ -14,6 +14,20 @@
     const alter = m % 12 - [0,2,4,5,7,9,11][i]
     return { step, alter, octave, y: octave * 7 + i,
       label: solfege[i] + ['♭','','♯'][alter + 1] + octave }
+  }
+  // Prefer the actual chord degree. The third of A7 is C-sharp even
+  // when the key normally uses flats. The flat ninth is B-flat.
+  function chordPitch(m,key,name,bass=false) {
+    const c=name && root.EizyHarmonyEngine?.parseChord(name)
+    if (!c?.tonic) return pitch(m,key)
+    const degree=c.degrees.find(([,interval])=>(c.root+interval)%12===m%12)
+    const step=bass&&c.slash ? c.slash[0] : degree ? letters[(letters.indexOf(c.tonic[0])+degree[0]-1)%7] : null
+    if (!step) return pitch(m,key)
+    const i=letters.indexOf(step), natural=[0,2,4,5,7,9,11][i]
+    const alter=(m+18-natural)%12-6
+    if (Math.abs(alter)>1) return pitch(m,key)
+    const octave=(m-natural-alter)/12-1
+    return {step,alter,octave,y:octave*7+i,label:solfege[i]+['♭','','♯'][alter+1]+octave}
   }
   function lines(score, arrangement, shift) {
     const transpose = n => Math.min(127, n + shift)
@@ -24,7 +38,7 @@
     ]
   }
   const shapes = ['whole', 'half', 'quarter', 'eighth', '16th', '32nd', '64th']
-  function split(bar, start, end, keys, track) {
+  function split(bar, start, end, keys, track, name) {
     let t = Math.max(bar.start, start)
     const stop = Math.min(bar.end, end)
     while (t < stop) {
@@ -38,7 +52,7 @@
       // ticks. Do not expand a performance into dozens of microscopic ties.
       const odd = len % 30 !== 0 && !triplet
       const d = triplet || dot ? len : odd ? Math.min(1920, len) : Math.min(size, len)
-      bar.parts[track].push({ at:t, d, keys, index, triplet, dot, odd, from:t > start, to:t + d < end })
+      bar.parts[track].push({ at:t, d, keys, name, index, triplet, dot, odd, from:t > start, to:t + d < end })
       t += d
     }
   }
@@ -61,7 +75,7 @@
           if (t >= bar.end) break
           if (cursor < t) split(bar, cursor, t, [], index)
           if (index === 1 && t >= bar.start) bar.chords.push(n)
-          if (end > cursor) split(bar, t, end, n.keys, index)
+          if (end > cursor) split(bar, t, end, n.keys, index, n.name)
           cursor = Math.max(cursor, end)
           if (end <= bar.end) j++
         }
@@ -107,7 +121,7 @@
   function notes(n, x, w, part, key, prev, register) {
     const top = y0[part], col = colors[part]
     if (!n.keys.length) return rest(x, top+16, n.index)
-    const pitches = n.keys.map(m => pitch(m,key))
+    const pitches = n.keys.map(m => chordPitch(m,key,n.name,part===2))
     const ys = pitches.map(p => top + (register.top - p.y)*4)
     const high = Math.min(...ys), low = Math.max(...ys)
     const up = (high+low)/2 > top+16
@@ -153,9 +167,11 @@
   }
   function keyboard(keys, key) {
     const center = keys.length ? (Math.max(...keys)+Math.min(...keys))/2 : 60
-    const start = Math.max(0,Math.floor((center-18)/12)*12)
+    let start = Math.max(0,Math.floor((center-18)/12)*12)
+    if(keys.length && Math.min(...keys)<start) start=Math.floor(Math.min(...keys)/12)*12
     let white = '', black = '', x = 0
-    for (let i=start; i<start+48; i++) {
+    const span=keys.length && Math.max(...keys)>=start+48 ? 60 : 48
+    for (let i=start; i<start+span; i++) {
       const active = keys.indexOf(i)
       const on = active >= 0
       const dark = [1,3,6,8,10].includes(i%12)
@@ -164,7 +180,7 @@
       if (dark) black += rect
       else { white += rect; x+=10 }
     }
-    return '<svg viewBox="0 0 279 51">'+white+black+'</svg>'
+    return '<svg viewBox="0 0 '+(x-1)+' 51">'+white+black+'</svg>'
   }
   function xml(score, arrangement, options) {
     const bars = measures(score, arrangement, options.octave*12)
@@ -198,7 +214,7 @@
             out.push('<note>', k?'<chord/>':'')
             if (m===null) out.push('<rest/>')
             else {
-              const p = pitch(m,score.key)
+              const p = chordPitch(m,score.key,n.name,i===2)
               out.push('<pitch><step>'+p.step+'</step><alter>'+p.alter+'</alter><octave>'+p.octave+'</octave></pitch>')
             }
             out.push('<duration>'+n.d+'</duration>')
@@ -216,5 +232,5 @@
     }
     return out.join('')+'</score-partwise>'
   }
-  root.EizyHarmonyScore = Object.freeze({ measures, barSvg, clefs, keyboard, pitch, xml, ticks, height })
+  root.EizyHarmonyScore = Object.freeze({ measures, barSvg, clefs, keyboard, pitch, chordPitch, xml, ticks, height })
 })(globalThis)

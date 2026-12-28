@@ -75,7 +75,7 @@
     const colors = [13,11,9].filter(d => tones.has(d) && (specific.has(d) ||
       !specific.size && (d===+extent || d===9 && (extent==='6/9' || mods==='alt')))).map(d => pc(root+tones.get(d)))
     return { name, root, bass:slash ? pitch(slash) : root, intervals, pcs, quality, guides, colors,
-      tonic, slash, suffix, extent, alterations, basic:suffix.slice(0,suffix.length-mods.length) }
+      tonic, slash, suffix, extent, alterations, degrees:[...tones], basic:suffix.slice(0,suffix.length-mods.length) }
   }
 
   // Standard kinds and degrees round-trip as structured MusicXML. For
@@ -194,77 +194,143 @@
     const over = (a,b) => parseChord(a.tonic+a.suffix+(b===a.root ? '' : '/'+key.name(b))) || a
     const color = (chords,t=0,end=dur) => {
       const notes = active(melody,at+t,at+end)
-      return best(chords,a => melodyCost(a,notes,at+t,at+end))
+      return best(chords,a => {
+        // 13th symbols imply an 11th in the parser. A held natural 4th
+        // should favor a real suspension over the unsuspended third.
+        const suspended = a.quality==='sus4' || a.quality==='sus2'
+        let tension = 0
+        for (const n of notes) {
+          const d = pc(n.midi-a.root)
+          const overlap = Math.min(at+end,n.at+n.dur)-Math.max(at+t,n.at)
+          if (!suspended && d===5 && a.pcs.includes(pc(a.root+4))) tension+=overlap*1.4
+          if (d===7 && a.pcs.includes(pc(a.root+8))) tension+=overlap*.55
+        }
+        return melodyCost(a,notes,at+t,at+end) + tension/Math.max(.25,end-t)
+      })
     }
-    const third = c.pcs.includes(pc(c.root+4))
-    const dominant = third && c.pcs.includes(pc(c.root+10))
+    const dominant = c.pcs.includes(pc(c.root+4)) && c.pcs.includes(pc(c.root+10))
     const minor = c.quality === 'm'
     const plain = !c.alterations.length && ['major','maj','m'].includes(c.quality) && c.suffix !== '7alt'
-    let rich = plain ? color([paint(minor ? 'm9' : dominant ? '9' : 'maj9'),c]) : c
-    if (style==='sintesis' && plain && c.root===key.tonic && !dominant) {
-      rich = color([paint(minor ? 'm11' : '6/9'),rich])
-    }
     const target = next && Math.abs(at+dur-next.at)<eps && next.chord.root!==null ? next.chord : null
     const room = dur >= 1 || !target && previousBass==null && dur>=.5
     const step = dur>=3 ? 1 : dur/2
+    const midpoint = dur/2
+    const palette = (suffixes,t=0,end=dur) => color(suffixes.map(paint),t,end)
+    const minorTarget = target?.quality==='m' || target?.quality==='mMaj'
+    // Retain explicit alterations in the opening color. For plain chords,
+    // the melody decides between natural, Lydian and altered extensions.
+    const dominantColors = minorTarget ? ['7b9b13','7#9b13','13b9','13','9sus4'] :
+      ['13','13#11','7b9b13','7#9b13','13sus4']
+    const enrich = (t=0,end=dur) => {
+      if (!plain) return c
+      if (dominant) return palette(dominantColors,t,end)
+      if (minor) return palette(c.extent==='6' ? ['m6/9','m11'] : ['m11','m9','m6/9'],t,end)
+      const home = c.root===key.tonic || c.extent==='6'
+      return palette(home ? ['6/9','maj9','maj9#11'] : ['maj9#11','maj9','6/9'],t,end)
+    }
+    const rich = enrich()
     if (style === 'bajo') {
+      if (!target && previousBass!=null && c.root===key.tonic) return one(rich)
+      // Extend a bass path to the actual next inversion. A diatonic upper
+      // structure can keep the lead stationary while the bass moves.
       const start = previousBass ?? c.bass
       const dist = (a,b) => Math.min(pc(a-b),pc(b-a))
-      const inversions = c.pcs.filter(p => p!==c.bass && !c.colors.includes(p))
-      if (!inversions.length) return one(rich)
-      const b = best(inversions,p => dist(p,start)+ (p===start ? 5 : 0) +
-        (target ? dist(p,target.bass)*.6 : 0) + (c.guides.includes(p) ? -.5 : 0))
-      const moving = over(rich,b)
-      return room ? split(rich,moving,dur/2) : one(moving)
+      const end = target?.bass ?? c.bass
+      const suffix = minor ? 'm9' : dominant ? '13' : 'maj9'
+      const options = c.pcs.filter(p=>p!==c.bass && !c.colors.includes(p))
+        .map(p=>over(plain ? paint(suffix) : rich,p))
+      if (plain && target) {
+        for (const a of key.family) {
+          if (a.root===c.root || a.root===target.root || a.suffix==='m7b5') continue
+          const upper = parseChord(a.tonic+(a.quality==='m' ? 'm9' : a.quality==='maj' ? 'maj9' : '13'))
+          for (const p of a.pcs) if (p!==c.bass && p!==end && dist(p,c.bass)<=3 &&
+              dist(p,end)<=3 && a.pcs.some(q=>c.pcs.includes(q))) options.push(over(upper,p))
+        }
+      }
+      if (!options.length) return one(rich)
+      const time = room ? at+midpoint : at
+      const notes=active(melody,time,at+dur)
+      const moving=best(options,a => dist(a.bass,room?c.bass:start)*.8 +
+        dist(a.bass,end) + (a.bass===end && target ? 3 : 0) +
+        (a.root===c.root ? 0 : .5) + melodyCost(a,notes,time,at+dur)*3)
+      return room ? split(enrich(0,midpoint),moving,midpoint) : one(moving)
     }
     if (style === 'pedal') {
-      const upper = plain ? color([paint(minor ? 'm11' : dominant ? '13' : '6/9'),rich]) : rich
-      const resting = over(upper,key.tonic)
-      if (room && c.root===key.tonic) {
-        const options = key.family.filter(a=>[2,5,7,10].includes(pc(a.root-key.tonic)))
-        return split(over(color(options,0,dur/2),key.tonic),resting,dur/2)
-      }
-      return one(resting)
+      // Contrasting upper structures above one pedal: diatonic, borrowed
+      // from parallel minor, or a major triad a tone above the pedal.
+      const pedal = a => over(a,key.tonic)
+      const colours = [[7,'add9'],[2,''],[3,'maj7'],[5,'m6'],[9,'m7'],[10,'maj7'],[2,'m7']]
+        .map(([d,s])=>pedal(parseChord(key.name(key.tonic+d)+s)))
+      const upper = color(colours.filter(a=>a.root!==rich.root),0,room ? midpoint : dur)
+      return room ? split(upper,pedal(enrich(midpoint)),midpoint) : one(upper)
     }
     if (style === 'suspensiones') {
-      const sus = color([paint(dominant ? '9sus4' : 'sus4add9'),paint('sus2')],0,dur/2)
-      return room ? split(sus,rich,dur/2) : one(sus)
+      const sus = palette(dominant ? ['13sus4','9sus4','7sus4b9'] :
+        minor ? ['9sus4','sus4add9','sus2'] : ['sus4add9','sus2'],0,midpoint)
+      return room ? split(sus,enrich(midpoint),midpoint) : one(sus)
     }
     if (style === 'cuartas') {
-      // Each of these sets admits a stack of two perfect fourths, even
-      // when the original chord was a diminished triad or a power chord.
+      // An adjacent plane can follow a new accented note in a long span.
       const dim = c.quality==='dim' || minor && c.pcs.includes(pc(c.root+6))
-      const b9 = c.pcs.includes(pc(c.root+1))
-      const stack = dim ? 'm11b5' : minor || c.quality==='mMaj' ? 'm11' :
-        dominant ? (b9 ? '7sus4b9' : '13sus4') : third ? '6/9' : 'sus4add9'
-      return one(paint(c.suffix===stack ? '9sus4' : stack))
+      const base = paint(dim ? 'm11b5' : minor || c.quality==='mMaj' ? 'm11' :
+        dominant ? '13sus4' : c.pcs.includes(pc(c.root+4)) ? '6/9' : 'sus4add9')
+      if (dur<3 || !melody.some(n=>n.at>=at+midpoint && n.at<at+dur)) return one(base)
+      const planes = [-2,2,5,-5].map(d=>parseChord(key.name(c.root+d)+'m11'))
+      if (!target && c.root===key.tonic) return split(color(planes,0,midpoint),base,midpoint)
+      return split(base,color(planes,midpoint),midpoint)
     }
 
-    // Lead into the next bass or borrow time from an isolated chord.
-    if (!target && previousBass!=null) return one(rich)
     const arrival = target || c
-    const approach = (interval,suffix) => parseChord(key.name(arrival.bass+interval)+suffix)
-    const down = approach(1,'9'), up = approach(-1,'m9')
     // Spell the leading tone as an ascending step (C# into D, not Db).
     const naturalTarget = (arrival.slash || arrival.tonic).length===1
-    const leading = parseChord((naturalTarget ? sharp[pc(arrival.bass-1)] : key.name(arrival.bass-1))+'dim7')
-    const from = target ? dur-step : 0, to = target ? dur : step
-    let link
-    if (style === 'disminuidos') link = leading
-    else if (style === 'cromatico') link = color([down,up],from,to)
-    else {
-      const v = approach(7,'13')
-      // For a single held chord the suspended or altered dominant is
-      // distinguishable from both of the chromatic passing treatments.
-      const options = [v,approach(7,'9sus4'),approach(7,'7b9'),approach(7,'7#9')]
-      if (target) options.push(leading,down)
-      link = color(options,from,to)
-      if (link===v && c.root===v.root && dominant && target && room) {
-        return split(paint('9sus4'),link,from)
-      }
+    const approach = (interval,suffix) => {
+      const root = arrival.bass + interval
+      const spelling = naturalTarget && interval===1 ? flat[pc(root)] :
+        naturalTarget && interval===-1 ? sharp[pc(root)] : key.name(root)
+      return parseChord(spelling+suffix)
     }
+    const leading = approach(-1,'dim7')
+    const from = target ? dur-step : 0, to = target ? dur : step
+    if (style === 'disminuidos') {
+      // Major/minor sixth blocks alternate with a leading diminished
+      // seventh. In a static harmony, move the block under passing tones.
+      const block = plain && !dominant ? paint(minor ? 'm6' : '6') : rich
+      if (target) {
+        if (!room) return one(leading)
+        // In a longer block phrase move the diminished attack to the last
+        // accented melody onset, retaining at least half a beat to resolve.
+        const pickup = melody.filter(n=>n.at>=at+midpoint && n.at<=at+dur-.5).at(-1)
+        return split(block,leading,pickup ? pickup.at-at : from)
+      }
+      if (previousBass==null) return room ? split(leading,block,step) : one(block)
+      return one(block)
+    }
+    if (!target && previousBass!=null) return one(rich)
+    const tritone = [approach(1,'13#11'),approach(1,'9'),approach(1,'7#9b13')]
+    if (style === 'cromatico') {
+      const link = color([...tritone,approach(-1,'m9'),approach(-1,'maj9#11')],from,to)
+      if (!room) return one(link)
+      return target ? split(enrich(0,from),link,from) : split(link,enrich(step),step)
+    }
+
+    // Secondary ii–V, minor iiø–V and a backdoor dominant. Use a
+    // tritone sub when it accommodates the melodic resolution better.
+    const options = dominantColors.map(s=>approach(7,s))
+    if (target) options.push(approach(-2,'13#11'),...tritone)
+    const link = color(options,from,to)
     if (!room) return one(link)
-    return target ? split(rich,link,from) : split(link,rich,step)
+    if (!target) return split(link,enrich(step),step)
+    if (dur>=4 && !dominant) {
+      const ii = pc(link.root-arrival.bass)===10 ? approach(5,'m6/9') :
+        pc(link.root-arrival.bass)===1 ? approach(8,'m9') : approach(2,minorTarget?'m11b5':'m11')
+      const prep=from-1
+      const chain = split(enrich(0,prep),ii,prep)
+      chain[1].dur=1
+      chain[1].melody=active(melody,at+prep,at+from)
+      chain.push({at:at+from,dur:step,chord:link,melody:active(melody,at+from,at+dur)})
+      return chain
+    }
+    return split(dominant ? palette(['13sus4','9sus4','7sus4b9'],0,from) : enrich(0,from),link,from)
   }
 
   const clash = (x,y) => Math.abs(x-y)===1 || Math.abs(x-y)===13
@@ -275,8 +341,9 @@
     for (const {chord,melody} of slots) {
       const cells = [], prev = costs.at(-1)
       if (chord.root!==null) {
-        for (let pitch=26; pitch<=50; pitch++) if (pc(pitch)===chord.bass) {
+        for (let pitch=style==='base' ? 26 : 24; pitch<=50; pitch++) if (pc(pitch)===chord.bass) {
           let loss = Math.abs(pitch-38)*.33 + Math.max(0,pitch-45)*2 +
+            (style==='base' ? 0 : Math.max(0,29-pitch)*.65) +
             (melody.some(n=>clash(n.midi,pitch)) ? 100 : 0)
           for (const guide of chord.guides) {
             if (guide===chord.bass) continue
@@ -289,7 +356,8 @@
           }
           const move = p => {
             const diff = Math.abs(p.pitch-pitch)
-            return p.cost + (style==='pedal' && diff ? Infinity : diff + Math.max(0,diff-6)*4)
+            return p.cost + (style==='pedal' && diff ? Infinity :
+              diff + Math.max(0,diff-6)*4 + (style!=='base' && diff>7 ? 16 : 0))
           }
           const before = prev?.length ? best(prev,move) : null
           if (!prev?.length || before) cells.push({pitch, cost:loss+(before ? move(before) : 0), before})
@@ -306,7 +374,8 @@
     return result
   }
 
-  function play(slot, bass, style, previous, warnings) {
+  // Preserve the reference take independently of register preferences.
+  function playBase(slot, bass, previous, warnings) {
     const {at,dur,melody,chord:c} = slot
     const name = c.name
     if (c.root===null) return {at,dur,name,bass:null,voicing:[]}
@@ -317,23 +386,18 @@
       if (c.pcs.includes(pc(p)) && !clash(p,bass) && !line.some(q=>clash(p,q))) safe.push(p)
     }
     const last = previous?.voicing || []
-    const quartal = style==='cuartas'
     const low = Math.min(...line)
-    const wasSus = style==='suspensiones' && previous && parseChord(previous.name)
-    const resolve = wasSus?.root===c.root && wasSus.quality==='sus4' &&
-      last.find(p=>pc(p-c.root)===5)
     let voicing=[], cost=Infinity
     function visit(voices,start,penalty) {
       if (voices.length) {
         const classes=voices.map(pc)
         const target = c.colors.length>1 ? 4 : 3
         let loss = penalty + Math.abs(voices.length-target)*4 + (voices.length<2 ? 6 : 0)
-        for (const p of c.guides) if (!classes.includes(p) && p!==pc(bass)) loss += quartal ? 2.5 : 7
+        for (const p of c.guides) if (!classes.includes(p) && p!==pc(bass)) loss += 7
         for (const p of c.colors) if (!classes.includes(p)) {
-          loss += quartal ? 1 : line.some(n=>pc(n)===p) ? 2 : 5
+          loss += line.some(n=>pc(n)===p) ? 2 : 5
         }
         if (c.bass!==c.root && !classes.includes(c.root)) loss += 3
-        if (resolve && !voices.includes(resolve-(c.quality==='m' ? 2 : 1))) loss += 4
         if (last.length) for (const p of last) loss += nearest(p,voices)*.29
         if (loss<cost) { cost=loss; voicing=voices.slice() }
       }
@@ -344,7 +408,7 @@
         if (gap<2 || gap<3 && p<55) continue
         let add = Math.abs(p-58)*.13 + (p>low ? 2 : 0) + (line.includes(p) ? 4 : 0)
         if (last.length) add += nearest(p,last)*.36
-        if (voices.length) add += quartal ? Math.min(4,Math.abs(gap-5)*3) : gap===2 ? .8 : gap>7 ? 1 : 0
+        if (voices.length) add += gap===2 ? .8 : gap>7 ? 1 : 0
         voices.push(p)
         visit(voices,i+1,penalty+add)
         voices.pop()
@@ -357,7 +421,168 @@
     return {at,dur,name,bass,voicing}
   }
 
-  function arrange(score,style='base') {
+  // Rank playable hands first, then optimize *across* each phrase. In
+  // particular a cheap inversion now needn't cause an octave jump later.
+  function candidates(slot,bass,style) {
+    const c = slot.chord
+    const line = [...new Set(slot.melody.map(n=>n.midi))]
+    const low = Math.min(...line), quartal = style==='cuartas'
+    const pitches = []
+    for (let p=Math.max(46,bass+7);p<=76;p++) {
+      if (c.extent==='13' && !c.suffix.includes('sus') && c.pcs.includes(pc(c.root+4)) && pc(p-c.root)===5) continue
+      if (c.pcs.includes(pc(p)) && !clash(p,bass) && !line.some(n=>clash(p,n))) pitches.push(p)
+    }
+    const preferred = pitches.filter(p=>p<=low-3)
+    // Preserve the sung register wherever two independent piano notes fit.
+    // Very low transcriptions can instead use space above the soloist.
+    const separated = pitches.filter(p=>!line.some(n=>Math.abs(p-n)<=2))
+    const pair = notes=>notes.some((p,i)=>notes.slice(i+1).some(q=>q-p<12 && q-p>=(q<55?3:2)))
+    const safe = pair(preferred) ? preferred : pair(separated) ? separated : pitches
+    const colors = [...c.colors]
+    // e.g. in a 13#11 keep the thirteenth as well as the explicit #11.
+    if (+c.extent>=9) {
+      const interval = degrees[c.extent]
+      if (c.intervals.includes(interval)) colors.push(pc(c.root+interval))
+    }
+    const wants = [...new Set(colors)]
+    const target = quartal ? 3 : Math.min(4,c.pcs.length-(c.bass===c.root && c.pcs.length>4 ? 1 : 0))
+    const guideLoss = quartal ? 4.6 : 7.4
+    const lead = new Set(line.map(pc)), options=[]
+    function enumerate(hand,start,weight) {
+      if (hand.length) {
+        const played=hand.map(pc)
+        let cost=weight + Math.abs(hand.length-target)*3.3 + (hand.length<2 ? 22 : 0)
+        for (const q of c.guides) if (!played.includes(q) && q!==pc(bass)) {
+          cost+=lead.has(q) ? guideLoss*.42 : guideLoss
+        }
+        for (const q of wants) if (!played.includes(q) && q!==pc(bass)) {
+          cost+=quartal ? 1 : lead.has(q) ? 1.5 : 5.5
+        }
+        if (c.bass!==c.root && !played.includes(c.root)) cost+=4.5
+        if (hand.length>=3 && hand.at(-1)-hand[0]<7) cost+=1.7
+        if (style==='disminuidos' && Number.isFinite(low)) {
+          // Keep the highest piano tone moving in the shadow of the solo.
+          cost+=Math.abs(low-5-hand.at(-1))*.23
+        }
+        options.push({voicing:hand.slice(),cost})
+      }
+      if (hand.length===4) return
+      for (let i=start;i<safe.length;i++) {
+        const pitch=safe[i], gap=pitch-hand.at(-1)
+        if (pitch-hand[0]>=12) break
+        if (gap<2 || gap<3 && pitch<55) continue
+        const q = pc(pitch)
+        let loss = Math.abs(pitch-58)*.12 + Math.max(0,51-pitch)*.42
+        if (pitch>=low) loss+=4
+        if (line.includes(pitch)) loss+=8
+        if (pitch-low===-2) loss+=3
+        if (hand.length) loss+=quartal ? Math.min(8,Math.abs(gap-5)*4) : gap===2 ? 1.25 : gap>7 ? 1 : 0
+        if (q===c.bass && c.pcs.length>3) loss+=1.65
+        if (wants.includes(q)) loss+=Math.max(0,56-pitch)*.64
+        if (c.pcs.includes(pc(c.root+4)) && q===pc(c.root+5)) loss+=4
+        hand.push(pitch)
+        enumerate(hand,i+1,weight+loss)
+        hand.pop()
+      }
+    }
+    enumerate([],0,0)
+    if (!options.length) return [{voicing:[],cost:0}]
+    // Keep a small, varied beam to bound time even on long MIDI takes.
+    options.sort((a,b)=>a.cost-b.cost)
+    if (quartal) {
+      const stacks=options.filter(o=>o.voicing.length===3 &&
+        o.voicing[1]-o.voicing[0]===5 && o.voicing[2]-o.voicing[1]===5)
+      if (stacks.length) return stacks.slice(0,9)
+    }
+    const first = options.find(o=>o.voicing.length>=2)
+    if (!first) return options.slice(0,1)
+    return options.filter(o=>o.voicing.length>=2 && o.cost<=first.cost+13).slice(0,9)
+  }
+
+  // Order-preserving assignment. When a voice enters or leaves, try each
+  // insertion rather than charging every higher voice for a fictitious leap.
+  function motion(a,b) {
+    if (!a.length || !b.length) return 0
+    if (a.length>b.length) return motion(b,a)
+    let loss=Infinity
+    const extra=b.length-a.length
+    for (let skip=0;skip<=(extra ? a.length : 0);skip++) {
+      let value=0
+      for (let i=0;i<a.length;i++) {
+        const d=Math.abs(a[i]-b[i+(i>=skip?extra:0)])
+        value+=d*.47 + Math.max(0,d-3)*.53 + Math.max(0,d-6)*1.4 - (d===0 ? .67 : 0)
+      }
+      loss=Math.min(loss,value)
+    }
+    return loss + Math.abs(a.at(-1)-b.at(-1))*.24 + extra*.7
+  }
+
+  function leadVoices(parts,basses,style,warnings,preferences) {
+    const result=[], rank=typeof preferences?.rank==='function' ? preferences.rank : null
+    let frontier=[],prior
+    function finish() {
+      let current=best(frontier,v=>v.cost)
+      while (current) {
+        result[current.index].voicing=current.voicing
+        current=current.before
+      }
+      frontier=[]
+    }
+    for (const [i,slot] of parts.entries()) {
+      const {at,dur,chord:c,melody}=slot,bass=basses[i]
+      result.push({at,dur,bass,name:c.name,voicing:[]})
+      if (c.root===null || prior && at>prior.at+prior.dur+eps) finish()
+      const last=prior?.chord
+      prior=slot
+      if (c.root===null) continue
+      let options=candidates(slot,bass,style)
+      // A direct request for a different hand only affects this attack. Keep
+      // the neighboring attacks as anchors, preserving the phrase around it.
+      const edit=preferences?.edit
+      if(edit && Array.isArray(edit.hands) && edit.hands.length===parts.length) {
+        const priorHand=edit.hands[i]?.join(',')
+        const alternatives=options.filter(o=>(o.voicing.join(',')!==priorHand)===(edit.index===i))
+        if(alternatives.length)options=alternatives
+      }
+      if (options[0].voicing.length<2 || melody.some(n=>clash(n.midi,bass))) {
+        warnings.add('Hay poco espacio entre la melodía y el acompañamiento. Revisa los acordes en el registro grave.')
+      }
+      const low=melody.length? Math.min(...melody.map(n=>n.midi)) : null
+      const resolve = last?.root===c.root && last.quality==='sus4' && c.quality!=='sus4'
+      const cadence = last && last.root!==null && pc(last.root-c.root)===7 &&
+        last.pcs.includes(pc(last.root+4)) && last.pcs.includes(pc(last.root+10))
+      const priorOptions=frontier.length ? frontier : [null]
+      frontier=options.map(({voicing,cost})=>{
+        let before=null, value=Infinity
+        for (const prev of priorOptions) {
+          const hand=prev?.voicing||[]
+          let loss=(prev?.cost||0) + motion(hand,voicing)*(style==='cuartas' ? .36 : 1)
+          if (style==='cuartas' && last && last.root!==c.root &&
+              hand.length===voicing.length && hand.every((n,i)=>voicing[i]===n)) loss+=5
+          if (resolve) {
+            const suspended=hand.find(p=>pc(p-last.root)===5)
+            if (suspended && voicing.includes(suspended-(c.quality==='m'?2:1))) loss-=5.2
+          }
+          if (cadence) for (const pitch of hand) {
+            if (pc(pitch-last.root)===4 && voicing.includes(pitch+1)) loss-=1.3
+            if (pc(pitch-last.root)===10 && voicing.includes(pitch-(c.quality==='m'?2:1))) loss-=1.9
+          }
+          if (rank) {
+            // The preference model may only choose among safe hands. Give
+            // it copies so feedback cannot mutate the score or the search.
+            const reward=rank(voicing.slice(),bass,low,hand.slice())
+            if (Number.isFinite(reward)) loss-=Math.min(1,Math.max(-1,reward))*3.8
+          }
+          if (loss<value) {value=loss; before=prev}
+        }
+        return {voicing,cost:cost+value,index:i,before}
+      })
+    }
+    finish()
+    return result
+  }
+
+  function arrange(score,style='base',preferences) {
     if (!styles.includes(style)) throw Error('Elige un tratamiento armónico válido.')
     if (!score || !Number.isFinite(score.beats) || score.beats<=0 ||
         score.barBeats!=null && (!Number.isFinite(score.barBeats) || score.barBeats<=0) ||
@@ -376,8 +601,12 @@
       parts.push(...gestures(slots[i],slots[i+1],style,key,bass))
     }
     const basses=bassLine(parts,style)
+    if (style!=='base') {
+      const arrangement=leadVoices(parts,basses,style,warnings,preferences)
+      return { chords:arrangement, warnings:[...warnings] }
+    }
     for (let i=0;i<parts.length;i++) {
-      chords.push(play(parts[i],basses[i],style,chords.at(-1),warnings))
+      chords.push(playBase(parts[i],basses[i],chords.at(-1),warnings))
     }
     return { chords, warnings:[...warnings] }
   }

@@ -12,9 +12,10 @@
     ['disminuidos', 'Bloques y pasos disminuidos', 'Escucha los acordes disminuidos de paso entre dos puntos de llegada.'],
     ['sintesis', 'Síntesis de recursos', 'Combina recursos según la melodía, el registro y el acorde de llegada.']
   ]
+  const titles = ['La escalera sumergida', 'Tres ventanas sobre do', 'El agua entre los dedos', 'Rastro de espuma', 'Cauce de cuartas', 'Escalera de espuma', 'La orilla inversa']
   const tracks = [
-    ['lead','Melodía','#ff8295'], ['piano','Voicings','#b99cff'],
-    ['bass','Bajo','#62d4c2'], ['drums','Percusión','#efb36e']
+    ['lead','Melodía','#ff9ab6'], ['piano','Voicings','#d5b2fb'],
+    ['bass','Bajo','#83dbc9'], ['drums','Percusión','#efb36e']
   ]
   const pad = n => String(n).padStart(2,'0')
   const press = (id, value) => $(id).setAttribute('aria-pressed', value)
@@ -33,11 +34,14 @@
       chords:['Cmaj7','Dm7','G7','Cmaj7'].map((name,i) => ({ at:i*4, dur:4, name }))
     }
   }
-  function mount({ audioContext, icon, fill, clock, download, warn, addHarmony }) {
-    let score, original, file, offset = 0, selected = 0, base, take, compare = false
+  function mount({ audioContext, icon, fill, clock, download, warn, addHarmony, openPanel }) {
+    let score, original, file, offset = 0, selected = 6, base, take, compare = false
     let beat = 0, loop = false, playing = false, start = 0, currentBpm = 0, voices = [], raf
-    let renderJob, cached, sending = false, loading = 0
+    let renderJob, cached, sending = false, loading = 0, frozen=null
     let bars = [], shown = '', active = -1, scale = 44, octave = 0, cells = [], channels = []
+    let profile={}
+    const localModel='eizy.atril.voicings.v1'
+    try{profile=JSON.parse(localStorage.getItem(localModel))||{}}catch{}
     const message = text => { $('message').textContent = text }
     const view = $('view')
     const tempo = n => Math.max(30, Math.min(200, Math.round(Number(n)) || 100))
@@ -96,15 +100,29 @@
     styles.forEach(([,name],i) => {
       const button = el('button','')
       button.id = 'h-style-'+i
-      button.append(el('span',pad(i+1)), el('b',name))
-      button.onclick = () => choose(i)
+      const label=el('b',titles[i])
+      label.append(el('em','('+name+')'))
+      button.append(el('span',pad(i+1)), label)
+      button.onclick = () => {choose(i);library.save()}
       $('styles').append(button)
-      $('mobile-style').add(new Option(pad(i+1)+' · '+name, i))
+      $('mobile-style').add(new Option(pad(i+1)+' · '+titles[i]+' ('+name+')',i))
     })
-    $('mobile-style').onchange = () => choose(+$('mobile-style').value)
-    function choose(i, useBase = false) {
+    $('mobile-style').onchange = () => { choose(+$('mobile-style').value); library.save() }
+    function choose(i, useBase = false, edit=null) {
       try {
-        const arrangement = useBase ? base : engine.arrange(score,styles[i][0])
+        const prefs=root.EizyModel.ranker(profile)
+        const arrangement = useBase ? base : engine.arrange(score,styles[i][0],{rank:prefs.rank,edit})
+        if(!useBase && frozen?.method===i && !edit && frozen.hands.length===arrangement.chords.length){
+          arrangement.chords.forEach((c,index)=>{
+            const hand=frozen.hands[index]
+            const pcs=engine.parseChord(c.name)?.pcs
+            if(Array.isArray(hand)&&hand.length>0&&hand.length<=4&&pcs&&hand.every((p,j)=>
+              Number.isInteger(p)&&p>=46&&p<=76&&p>=c.bass+7&&pcs.includes(p%12)&&
+              (!j||p-hand[j-1]>=2)&&p-hand[0]<12)) c.voicing=hand.slice()
+          })
+        }
+        if(!useBase)frozen={method:i,hands:arrangement.chords.map(c=>c.voicing.slice())}
+        $('learn').disabled=$('again').disabled=useBase
         selected = i
         compare = useBase
         take = arrangement
@@ -125,12 +143,13 @@
     new ResizeObserver(() => {
       if (take && view.clientWidth && !document.getElementById('harmony').hidden) rebuild()
     }).observe(view)
-    $('a').onclick = () => choose(selected,true)
-    $('b').onclick = () => choose(selected)
+    $('a').onclick = () => {choose(selected,true);library.save()}
+    $('b').onclick = () => {choose(selected);library.save()}
     function rebuild() {
       bars = notation.measures(score,take,octave*12)
       const unit = Math.max(41, Math.min(120, Math.max(...bars.map(b => Math.max(...b.parts.map(p => p.length))*23*notation.ticks/(b.end-b.start)))))
-      scale = Math.max(unit, Math.min(64, Math.floor((view.clientWidth-1)/score.beats)))
+      const chordWidth = Math.min(320,Math.max(...take.chords.map(c=>(c.name.length*9.2+24)/Math.max(.25,c.dur))))
+      scale = Math.max(chordWidth,unit, Math.min(64, Math.floor((view.clientWidth-1)/score.beats)))
       $('scroll').style.width = Math.max(1,scale*score.beats)+'px'
       $('clefs').innerHTML = notation.clefs(score.meter,bars[0].register)
       cells = take.chords.map(c => {
@@ -138,6 +157,7 @@
         b.style.left = scale*c.at+'px'
         b.style.width = Math.max(1,scale*c.dur-3)+'px'
         b.title = c.name
+        if(scale*c.dur<83)b.style.paddingInline='4px'
         b.onclick = () => seek(c.at)
         return b
       })
@@ -201,7 +221,7 @@
       $('current').textContent = 'A · '+(base.chords[indexAt(base.chords)]?.name||'—')
       $('symbol').textContent = c.name
       const keys = [c.bass,...c.voicing].filter(n => n!=null).map(m => m+octave*12)
-      $('voices').textContent = keys.map(m => notation.pitch(m,score.key).label).join('  ·  ') || 'Sin acompañamiento'
+      $('voices').textContent = keys.map((m,i) => notation.chordPitch(m,score.key,c.name,i===0).label).join('  ·  ') || 'Sin acompañamiento'
       $('keys').innerHTML = notation.keyboard(keys,score.key)
     }
     function ready() {
@@ -213,9 +233,11 @@
       if (!initial.chords.length) throw Error('No hay suficientes acordes para el arreglo.')
       pause()
       score = next
+      frozen=null
       original = next.chords
       base = initial
       file = source
+      library.set()
       offset = at
       octave = 0
       press('oct',false)
@@ -226,22 +248,32 @@
       $('title').title = score.title
       $('meter').textContent = score.meter
       $('key').textContent = score.key
-      $('part').hidden = score.parts.length<2
+      $('part').hidden = !file || score.parts.length<2
       $('part').replaceChildren(...score.parts.map((p,i) => new Option(p,i)))
       $('part').value = score.partIndex||0
       choose(selected)
       ready()
     }
     async function read(source, index=0) {
-      if (!source || sending) return
+      if (!source || sending || $('review').open) return
       pause()
       const id = ++loading
       message('Leyendo partitura…')
       try {
+        if(root.EizyScan.supports(source)){
+          $('scan-state').textContent='Leyendo el pentagrama…'
+          if(!$('photo').open)$('photo').showModal()
+          const scanned=await root.EizyScan.read(source)
+          if(id===loading && $('photo').open)review(scanned,source)
+          else ready()
+          return
+        }
+        if($('photo').open)$('photo').close()
         const next = await root.EizyHarmonyImport.read(source,index)
-        if (id===loading) load(next,source)
+        if (id===loading) { load(next,source); library.start() }
       } catch (err) {
         if (id!==loading) return
+        if($('photo').open){$('scan-state').textContent=err.message;ready();return}
         $('part').value = score.partIndex||0
         ready()
         warn(err.message)
@@ -254,7 +286,7 @@
     for (const type of ['dragover','drop','dragleave']) panel.addEventListener(type,e => {
       e.preventDefault()
       panel.classList.toggle('drag',type==='dragover')
-      if (type==='drop') read(e.dataTransfer.files[0])
+      if (type==='drop' && !panel.querySelector('dialog[open]:not(#h-photo)')) read(e.dataTransfer.files[0])
     })
     let editIndex
     $('edit').onclick = () => {
@@ -271,8 +303,10 @@
       const next = { ...score, chords }
       base = engine.arrange(next,'base')
       score = next
+      frozen=null
       choose(selected,compare)
       $('dialog').close()
+      library.save()
       ready()
     }
     $('restore').onclick = () => changeChords(original)
@@ -287,7 +321,7 @@
     }
     $('out').onclick = () => {
       try {
-        download(notation.xml(score,take,options()),score.title+' - '+(compare?'Base':styles[selected][1])+'.musicxml','application/vnd.recordare.musicxml+xml')
+        download(notation.xml(score,take,options()),score.title+' - '+(compare?'Base':titles[selected])+'.musicxml','application/vnd.recordare.musicxml+xml')
         message('MusicXML · Melodía, cifrado, voicings y bajo en tono de concierto.')
       } catch (err) { warn(err.message) }
     }
@@ -398,12 +432,14 @@
       if (!octave && score.notes.some(n => n.midi>115)) return warn('La melodía superaría el registro MIDI.')
       octave = 1-octave
       press('oct',!!octave)
+      library.save()
       rebuild()
       refresh()
     }
     for (const id of ['bpm','swing','tune','instrument','groove','clave']) $(id).onchange = () => {
       $('bpm').value = tempo($('bpm').value)
       if (id==='groove') configureDrums()
+      library.save()
       refresh()
     }
     $('send').onclick = async () => {
@@ -433,6 +469,119 @@
       if (e.code==='Space') { e.preventDefault(); $('play').click() }
       if (e.key==='Home') { e.preventDefault(); seek(0) }
     })
+    for(const b of panel.querySelectorAll('[data-dismiss]')) b.onclick=()=>b.closest('dialog').close()
+    const library=root.EizyLibrary.mount({
+      pause,openPanel,warning:warn,
+      capture(){
+        if(!score)return
+        const {title,key,meter,beats,barBeats,notes,chords,pickup}=score
+        const settings={method:selected,base:compare,octave,hands:frozen?.hands}
+        for(const k of ['swing','tune','groove','clave','instrument'])settings[k]=$(k).value
+        return {score:{title,key,meter,beats,barBeats,notes,chords,pickup,bpm:tempo($('bpm').value),parts:[],warnings:[]},settings}
+      },
+      restore({score:stored,settings}){
+        ++loading
+        load(stored,null)
+        for(const k of ['swing','tune','groove','clave','instrument']){
+          if(Array.from($(k).options).some(o=>o.value===settings[k]))$(k).value=settings[k]
+        }
+        configureDrums()
+        if(Array.isArray(settings.hands))frozen={method:settings.method,hands:settings.hands}
+        octave=settings.octave
+        press('oct',!!octave)
+        choose(settings.method,settings.base)
+      }
+    })
+    function modelInfo(){
+      $('rating').textContent=(profile.count||0)+' valoraciones en este navegador. Se guardan preferencias de intervalos, sin copiar la partitura.'
+    }
+    function saveProfile(next){
+      profile=next
+      try{localStorage.setItem(localModel,JSON.stringify(profile))}catch{warn('El aprendizaje solo durará esta sesión.')}
+      modelInfo()
+    }
+    $('profile').onclick=()=>{modelInfo();$('personal').showModal()}
+    $('forget').onclick=()=>{saveProfile({});frozen=null;choose(selected,compare);library.save()}
+    function rate(sign){
+      const c=take.chords[active]
+      if(compare||!c?.voicing.length)return warn('Selecciona un acorde del arreglo B.')
+      const line=score.notes.filter(n=>n.at<c.at+c.dur&&n.at+n.dur>c.at).map(n=>n.midi)
+      const args=[c.voicing,c.bass,line.length?Math.min(...line):null,take.chords[active-1]?.voicing||[]]
+      saveProfile(root.EizyModel.train(profile,...args,sign))
+      if(sign<0){
+        const prior=c.voicing.join()
+        choose(selected,false,{index:active,hands:take.chords.map(n=>n.voicing)})
+        library.save()
+        message(take.chords[active]?.voicing.join()===prior?'Esta posición conserva mejor la melodía. Preferencia registrada.':'Otra distribución · Preferencia registrada.')
+      }else message('Preferencia aprendida · Se aplicará al elegir el próximo arreglo.')
+    }
+    $('learn').onclick=()=>rate(1)
+    $('again').onclick=()=>rate(-1)
+    $('scan').onclick=()=>{pause();$('scan-state').textContent='';$('photo').showModal()}
+    $('pick').onclick=()=>$('image').click()
+    $('image').onchange=e=>{read(e.target.files[0]);e.target.value=''}
+    let candidate,srcURL
+    const scanKey=$('scan-key'),durations=[[.25,'Semicorchea'],[.5,'Corchea'],[.75,'Corchea con punto'],[1,'Negra'],[1.5,'Negra con punto'],[2,'Blanca'],[3,'Blanca con punto'],[4,'Redonda']]
+    for(const key of 'C Db D Eb E F F# G Ab A Bb B'.split(' ')){
+      scanKey.add(new Option(key,key));scanKey.add(new Option(key+'m',key+'m'))
+    }
+    function noteRow(note,after){
+      const row=el('div',''),pitch=el('select',''),duration=el('select','')
+      pitch.setAttribute('aria-label','Altura');duration.setAttribute('aria-label','Figura')
+      pitch.add(new Option('Silencio','rest'))
+      for(let i=36;i<=96;i++) pitch.add(new Option(notation.pitch(i,'C').label,i))
+      pitch.value=note.midi
+      for(const [d,label] of durations)duration.add(new Option(label,d))
+      duration.value=note.dur
+      const plus=el('button','+'),del=el('button','×')
+      plus.setAttribute('aria-label','Insertar nota después')
+      del.setAttribute('aria-label','Quitar nota')
+      plus.onclick=()=>noteRow({midi:60,dur:1},row)
+      del.onclick=()=>row.remove()
+      row.append(pitch,duration,plus,del)
+      if(after)after.after(row)
+      else $('notes').append(row)
+    }
+    $('add').onclick=()=>{noteRow({midi:60,dur:1});$('notes').lastChild.scrollIntoView({block:'nearest'})}
+    $('photo').addEventListener('cancel',()=>{++loading;ready()})
+    $('review').onclose=()=>{
+      if(srcURL)URL.revokeObjectURL(srcURL)
+      $('source').removeAttribute('src')
+      $('notes').replaceChildren()
+      candidate=null;ready()
+    }
+    function review(next,source){
+      if(next.notes.length>384)throw Error('Recorta la foto a un fragmento de hasta 384 notas.')
+      candidate=next
+      $('photo').close()
+      $('detected').textContent=next.notes.length+(next.notes.length===1?' nota · ':' notas · ')+next.scan.staves+(next.scan.staves===1?' pentagrama':' pentagramas')+'. Comprueba alturas y figuras. Añade los silencios que falten.'
+      $('source').src=srcURL=URL.createObjectURL(source)
+      $('check').textContent=''
+      $('scan-time').value='4/4'
+      if(!Array.from(scanKey.options).some(o=>o.value===next.key))scanKey.add(new Option(next.key,next.key))
+      scanKey.value=next.key
+      $('notes').replaceChildren()
+      for(const n of next.notes)noteRow(n)
+      $('review').showModal()
+    }
+    $('apply').onclick=()=>{
+      let at=0
+      const notes=[]
+      for(const row of $('notes').children){
+        const [pitch,duration]=row.querySelectorAll('select')
+        if(!pitch.value||!duration.value)return $('check').textContent='Revisa las notas sin altura o duración.'
+        const dur=+duration.value
+        if(pitch.value!=='rest')notes.push({midi:+pitch.value,at,dur})
+        at+=dur
+      }
+      if(!notes.length||at>4096)return $('check').textContent='Revisa el número de notas.'
+      const meter=$('scan-time').value,[u,d]=meter.split('/').map(Number),barBeats=u*4/d
+      try{
+        load({...candidate,meter,barBeats,key:scanKey.value,notes,beats:Math.ceil(at/barBeats)*barBeats},null)
+        $('review').close();library.start()
+      }catch(error){$('check').textContent=error.message}
+    }
+
     function transcription(title, notes, bpm, tuning, at) {
       if (notes.length>10000) throw Error('Selecciona una toma más corta.')
       const voice = []
@@ -449,9 +598,12 @@
       $('tune').value = tuning+' Hz'
       load({title,notes:voice,bpm,beats,meter:'4/4',barBeats:4,pickup:0,parts:[],chords:[],key:root.EizyHarmonyImport.estimatedKey(voice),
         warnings:['Transcripción de la línea superior. Revisa la base propuesta en 4/4 y la tonalidad de referencia.']},null,at)
+      library.start()
     }
     return {
       pause() { ++loading; pause(); cached=null },
+      accepts:f=>root.EizyScan.supports(f)||/\.(midi?|musicxml|mxl|xml)$/i.test(f.name),
+      import:read,
       show() {
         if (!score) load(study(),null)
         else rebuild()
