@@ -126,3 +126,46 @@ test('Each clef has the key signature. Naturals cancel sharps only until the bar
   assert.equal(pitch(59,'Gb').label,'Do♭4')
   assert.equal(pitch(60,'C#').label,'Si♯3')
 })
+
+test('Written syncopations, dotted rests and ties remain separate even for one sustained audio note',()=>{
+  const written=[
+    {at:0,dur:.5,midi:null},{at:.5,dur:1.5,midi:70,tie:true,slurStart:true},
+    {at:2,dur:2,midi:70,tie:true},{at:4,dur:.5,midi:70},
+    {at:4.5,dur:1,midi:72,slurEnd:true},{at:5.5,dur:1.5,midi:null},{at:7,dur:1,midi:null}
+  ]
+  const score={...study,written,notes:[{at:.5,dur:4,midi:70},{at:4.5,dur:1,midi:72}]}
+  const before=structuredClone(score)
+  const bars=measures(score,take,12)
+  const track=bars.flatMap(bar=>bar.parts[0])
+  assert.deepEqual(track.map(n=>[n.at/480,n.d/480,n.keys[0]??null]),
+    written.map(n=>[n.at,n.dur,n.midi===null?null:n.midi+12]))
+  assert.deepEqual(track.slice(1,4).map(n=>[n.from,n.to]),[[false,true],[true,true],[true,false]])
+  assert.equal(track[5].dot,true)
+  assert.deepEqual(attacks(bars,0),[.5,4.5])
+  for(const [i,b] of bars.entries()){
+    const svg=barSvg(b,i+1,'C',82)
+    assert.match(svg,/class="h-slur"/)
+    assert.doesNotMatch(svg,/NaN|Infinity|undefined/)
+  }
+  const melody=part(xml(score,take),1)
+  assert.equal(count(melody,/<note>/g),written.length)
+  assert.equal(count(melody,/<rest\/>/g),3)
+  assert.equal(count(melody,/<dot\/>/g),2)
+  for(const mark of ['start','stop']){
+    assert.equal(count(melody,new RegExp('<tie type="'+mark+'"','g')),2)
+    assert.equal(count(melody,new RegExp('<slur type="'+mark+'"','g')),1)
+  }
+  assert.deepEqual(score,before)
+})
+
+test('Only a barline subdivides a written duration. Invalid, unmatched marks stay silent',()=>{
+  const written=[{at:0,dur:3,midi:66,slurStart:true},
+    {at:3,dur:3,midi:67,tie:true},{at:6,dur:2,midi:69,slurEnd:true}]
+  const s={...study,written}
+  const bars=measures(s,take)
+  assert.deepEqual(bars.flatMap(b=>b.parts[0]).map(n=>[n.at,n.d,n.from,n.to]),[
+    [0,1440,false,false],[1440,480,false,true],[1920,960,true,false],[2880,960,false,false]])
+  assert.equal(count(part(xml(s,take),1),/<tie type="start"/g),1)
+  const orphan={...study,written:[{at:0,dur:4,midi:60,tie:true,slurStart:true},{at:4,dur:4,midi:null}]}
+  assert.doesNotMatch(part(xml(orphan,take),1),/<tie |<slur /)
+})

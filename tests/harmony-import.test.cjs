@@ -167,3 +167,38 @@ test('Explicit format and size failures', async () => {
   await assert.rejects(read(file('<hello/>')), /score-partwise/)
   await assert.rejects(read(file(xml('<measure><note><rest/><duration>4</duration></note></measure>'))), /altura/)
 })
+
+test('Separate written and sounding figures round trip through MusicXML with rests, slurs and tie chains',async()=>{
+  require('../studio/harmony-engine.js')
+  require('../studio/harmony-score.js')
+  const original=xml('<measure><attributes><divisions>2</divisions></attributes>'+
+    '<note><rest/><duration>1</duration></note>'+
+    note('C',3,'<tie type="start"/><notations><slur type="start" number="4"/></notations>')+
+    note('C',4,'<tie type="stop"/><tie type="start"/>')+'</measure><measure>'+
+    note('C',1,'<tie type="stop"/>')+
+    note('D',2,'<notations><slur type="stop" number="4"/></notations>')+
+    '<note><rest/><duration>3</duration></note><note><rest/><duration>2</duration></note></measure>')
+  const score=await read(file(original))
+  assert.deepEqual(score.notes,[{at:.5,dur:4,midi:60},{at:4.5,dur:1,midi:62}])
+  assert.deepEqual(score.written,[
+    {at:0,dur:.5,midi:null},{at:.5,dur:1.5,midi:60,tie:true,slurStart:true},
+    {at:2,dur:2,midi:60,tie:true},{at:4,dur:.5,midi:60},{at:4.5,dur:1,midi:62,slurEnd:true},
+    {at:5.5,dur:1.5,midi:null},{at:7,dur:1,midi:null}])
+  const saved=globalThis.EizyHarmonyScore.xml(score,{chords:[]})
+  const restored=await read(file(saved))
+  assert.deepEqual(restored.written,score.written)
+  assert.deepEqual(restored.notes,score.notes)
+  assert.ok(!('figures' in score))
+})
+
+test('Written melody excludes simultaneous lower notes, competing slurs and overlapping rests',async()=>{
+  const score=await read(file(xml('<measure>'+
+    note('G',2,'<voice>1</voice>')+note('F',2,'<voice>1</voice>')+
+    '<backup><duration>4</duration></backup>'+
+    note('C',1,'<voice>2</voice><notations><slur type="start"/></notations>')+
+    '<note><rest/><duration>1</duration><voice>2</voice></note>'+
+    note('D',2,'<voice>2</voice><notations><slur type="stop"/></notations>')+
+    '</measure>')))
+  assert.deepEqual(score.notes,[{at:0,dur:2,midi:67},{at:2,dur:2,midi:65}])
+  assert.deepEqual(score.written,score.notes)
+})

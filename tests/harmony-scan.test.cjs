@@ -6,7 +6,7 @@ const { read, supports, analyze } = require('../studio/harmony-scan.js')
 // Synthetic treble scale. Generate ink pixels directly, with neither a
 // pre-existing score image nor any browser/font dependencies on the runner.
 const pitches = [60,62,64,65,67,69,71,72]
-function sheet({rows=1, rise=0, dark=false, blank=false, empty=false, shade=false, gap=14, beam=false}={}) {
+function sheet({rows=1, rise=0, dark=false, blank=false, empty=false, shade=false, gap=14, beam=false, rest=false, dot=false, four=false, tie=false, double=false}={}) {
   const width=40*gap, height=(12*rows+2)*gap
   const data=new Uint8ClampedArray(width*height*4)
   for (let y=0; y<height; y++) for (let x=0; x<width; x++) {
@@ -17,10 +17,22 @@ function sheet({rows=1, rise=0, dark=false, blank=false, empty=false, shade=fals
       for (let line=0; line<5; line++) if (Math.abs(v-line)<.064) black=true
       if (v>=0 && v<=4 && [1,21,39].some(bar=>Math.abs(u-bar)<.07)) black=true
       const k=Math.round((u-4)/4.5)
-      if (k>=0 && k<8 && !empty) {
-        const i=staff%2?7-k:k
+      if(four && u>1.4 && u<3.12 && v>=0 && v<4){
+        const shape=['   ###  ','   ###  ','  ###   ','  ##    ',' ##  #  ',' ##  #  ','##  ##  ','########','    ##  ','    ##  ','    ##  ','   #### ']
+        if(shape[Math.floor(v%2*6)][Math.floor((u-1.4)*8/1.72)]==='#')black=true
+      }
+      if(rest && k===1){
+        if(Math.abs(u-8.5)<.56&&v>=1.46&&v<2)black=true
+      }else if (k>=0 && k<8 && !empty && !(four && k===5)) {
+        const i=tie && k===1?0:staff%2?7-k:k
         const r=u-4-k*4.5, t=v-5+i*.5, up=i<6
-        const half=!beam && i===3, whole=!beam && i===7
+        const half=!beam && !four && i===3, whole=!beam && !four && i===7
+
+        if(double && i===2){
+          if((r/.58)**2+((t+2.5+.24*r)/.49)**2<1)black=true
+          if(Math.abs(r-.52)<.08 && t<=0 && t>=-6)black=true
+        }
+        if (dot && i===0 && (r-1.15)**2+(t+.5)**2<.17**2)black=true
         if (i===0 && Math.abs(t)<.06 && Math.abs(r)<1) black=true
         const oval=(r/(whole ? .81 : .58))**2 + ((t+(whole?0:.24)*r)/.49)**2
         const hole=(r/(whole ? .35 : .4))**2 + ((t+(whole?-.30:.55)*r)/(whole ? .36 : .18))**2
@@ -100,4 +112,54 @@ test('File reader releases its object URL and returns a score without original i
   assert.deepEqual(s.notes.map(n=>n.midi),pitches)
   assert.equal(JSON.stringify(s).includes(savedURL),false)
   assert.equal(require('node:buffer').resolveObjectURL(savedURL),undefined)
+})
+
+test('Rests and augmentation dots affect written positions without creating pitched notes',()=>{
+  const s=analyze(sheet({rest:true,dot:true}))
+  assert.equal(s.scan.events[0].dur,1.5)
+  assert.equal(s.scan.events[1].midi,null)
+  assert.equal(s.scan.events[1].dur,2)
+  assert.equal(s.scan.events[1].at,1.5)
+  assert.equal(s.notes.length,7)
+  assert.equal(s.notes[1].at,3.5)
+  assert.deepEqual(s.scan.systems[0].measures.map(m=>[m.at,m.dur]),[[0,6.5],[6.5,7]])
+})
+test('A visible meter and bar lines allow a missing beat to be marked for review',()=>{
+  const s=analyze(sheet({four:true,rows:2}))
+  assert.equal(s.meter,'4/4')
+  assert.equal(s.scan.events.filter(e=>e.inferred).length,2)
+  assert.deepEqual(s.scan.systems.flatMap(sys=>sys.measures.map(m=>[m.at,m.dur])),[[0,4],[4,4],[8,4],[12,4]])
+  assert.ok(s.scan.events.every(n=>!n.inferred||(n.midi===null && n.dur===1)))
+  assert.ok(s.warnings.some(w=>w.includes('silencios donde faltaban')))
+})
+test('Shared references keep ties and expression slurs in sync with timed events',t=>{
+  const {EizyTies,EizyChordOCR}=globalThis
+  t.after(()=>Object.assign(globalThis,{EizyTies,EizyChordOCR}))
+  const fixture=sheet({tie:true})
+  globalThis.EizyTies={detect({systems}){
+    const [a,b,c,d]=systems[0].notes
+    return [[a,b],[c,d]]
+  }}
+  globalThis.EizyChordOCR={read({pixels,width,height,systems,rgba,rotation}){
+    assert.equal(pixels.length,width*height)
+    assert.equal(rgba,fixture.data)
+    assert.equal(rotation,0)
+    assert.ok(systems[0].notes[0].tie)
+    return [{x:42,y:16,text:'C'}]
+  }}
+  const {notes,scan}=analyze(fixture)
+  assert.equal(notes[0],scan.events[0])
+  assert.equal(notes[0].tie,true)
+  assert.equal(notes[1].tie,undefined)
+  assert.equal(notes[2].slurStart,true)
+  assert.equal(notes[3].slurEnd,true)
+  assert.equal(scan.ink[0].text,'C')
+  assert.equal('pixels' in scan,false)
+})
+
+test('A second head on an upward shared stem selects the upper voice without adding beats',()=>{
+  const s=analyze(sheet({double:true}))
+  assert.equal(s.notes.length,8)
+  assert.equal(s.notes[2].midi,72)
+  assert.equal(s.notes[3].at,3)
 })
