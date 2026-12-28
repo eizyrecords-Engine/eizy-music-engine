@@ -16,8 +16,43 @@ from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parent
 ASSETS = {
+    "harmony-signs.js": "text/javascript; charset=utf-8",
+    "harmony-form.js": "text/javascript; charset=utf-8",
+    "harmony-chord-staff.js": "text/javascript; charset=utf-8",
+    "harmony-engraved.js": "text/javascript; charset=utf-8",
+    "salsa-time.js": "text/javascript; charset=utf-8",
+    "salsa-bank.js": "text/javascript; charset=utf-8",
+    "salsa.js": "text/javascript; charset=utf-8",
+    "salsa-mixer.js": "text/javascript; charset=utf-8",
+    "salsa.css": "text/css; charset=utf-8",
+    "harmony-symbols.js": "text/javascript; charset=utf-8",
+    "harmony-chord-ocr.js": "text/javascript; charset=utf-8",
+    "harmony-ties.js": "text/javascript; charset=utf-8",
+    "harmony-reading.js": "text/javascript; charset=utf-8",
+    "harmony-vector.js": "text/javascript; charset=utf-8",
+    "harmony-midi.js": "text/javascript; charset=utf-8",
+    "harmony-pdf.js": "text/javascript; charset=utf-8",
+    "pdf.min.mjs": "text/javascript; charset=utf-8",
+    "pdf.worker.min.mjs": "text/javascript; charset=utf-8",
+    "PDF-LICENSE.txt": "text/plain; charset=utf-8",
+    "harmony-comping.js": "text/javascript; charset=utf-8",
+    "harmony-instruments.js": "text/javascript; charset=utf-8",
+    "AUDIO-CREDITS.txt": "text/plain; charset=utf-8",
+    "harmony-library.js": "text/javascript; charset=utf-8",
+    "harmony-model.js": "text/javascript; charset=utf-8",
+    "harmony-scan.js": "text/javascript; charset=utf-8",
+    "eizy.css": "text/css; charset=utf-8",
+    "DMSans_400Regular.woff": "font/woff",
+    "DMSans_700Bold.woff": "font/woff",
+    "Manrope_700Bold.woff": "font/woff",
+    "LICENSE-manrope.txt": "text/plain",
+    "LICENSE-dm-sans.txt": "text/plain",
+    "piano.webp": "image/webp",
+    "marca.svg": "image/svg+xml",
     "index.html": "text/html; charset=utf-8",
     "harmony.js": "text/javascript; charset=utf-8",
+    "harmony-bank-zip.js": "text/javascript; charset=utf-8",
+    "harmony-bank.js": "text/javascript; charset=utf-8",
     "harmony-audio.js": "text/javascript; charset=utf-8",
     "harmony-engine.js": "text/javascript; charset=utf-8",
     "harmony-import.js": "text/javascript; charset=utf-8",
@@ -29,6 +64,7 @@ ASSETS = {
     "dsp.js": "text/javascript; charset=utf-8",
     "formats.js": "text/javascript; charset=utf-8",
     "studio.css": "text/css; charset=utf-8",
+    "chevron.svg": "image/svg+xml",
     "mark.svg": "image/svg+xml",
     "demo.mp3": "audio/mpeg",
 }
@@ -37,6 +73,45 @@ MODELS = {"basic": "basic", "demucs": "demucs", "six": "demucs",
           "accordion": "sam", "saxophone": "sam", "custom": "sam"}
 JOB = threading.Lock()
 MAX_BYTES = 180 * 48000 * 4 + 44
+
+
+def valid_loop(raw, frames):
+    """Match the gapless length used by the 44.1 kHz mono salsa clock."""
+    xing = max(raw.find(b"Xing"), raw.find(b"Info"))
+    start = xing - 21  # MPEG-1 Layer III header + mono side information
+    if (start < 0 or xing + 144 > len(raw) or raw[start:start + 2] != b"\xff\xfb"
+            or raw[start + 2] & 12 or raw[start + 3] >> 6 != 3):
+        return False
+    flags = int.from_bytes(raw[xing + 4:xing + 8], "big")
+    blocks = int.from_bytes(raw[xing + 8:xing + 12], "big")
+    size = int.from_bytes(raw[xing + 12:xing + 16], "big")
+    padding = int.from_bytes(raw[xing + 141:xing + 144], "big")
+    return (flags == 15 and size == len(raw) - start
+            and 1152 * blocks - (padding >> 12) - (padding & 4095) == frames)
+
+
+def salsa_pack(folder):
+    """Expose only a complete, explicitly selected pack. Never copy it into studio/."""
+    if folder is None:
+        return {}
+    catalog = (ROOT / "studio" / "salsa-bank.js").read_text(encoding="utf-8")
+    tracks = [json.loads(line.strip().rstrip(",")) for line in catalog.splitlines()
+              if line.lstrip().startswith('{"id":')]
+    files = {}
+    try:
+        for track in tracks:
+            name = f"salsa-{track['id']}.mp3"
+            path = folder / name
+            if path.is_symlink() or not path.is_file():
+                return {}
+            with path.open("rb") as source:
+                raw = source.read(1024 * 1024 + 1)
+            if len(raw) > 1024 * 1024 or not valid_loop(raw, track["frames"]):
+                return {}
+            files[name] = raw
+    except OSError:
+        return {}
+    return files if len(files) == 73 else {}
 
 
 def available(python, module):
@@ -110,9 +185,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(length))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("Content-Security-Policy",
                          "default-src 'self'; style-src 'self' 'unsafe-inline'; "
-                         "worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+                         "worker-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
         self.send_header("Permissions-Policy", "microphone=(self), camera=()")
         self.end_headers()
 
@@ -131,9 +207,15 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path.removeprefix("/") or "index.html"
         if path == "api/capabilities":
             return self.send({name: name in self.server.engines for name in ENGINES})
+        loops = getattr(self.server, "salsa", {})
+        if path in loops:
+            return self.send(loops[path], "audio/mpeg")
         if path not in ASSETS:
             return self.problem("Recurso no disponible.", 404)
-        self.send((ROOT / "studio" / path).read_bytes(), ASSETS[path])
+        body = (ROOT / "studio" / path).read_bytes()
+        if path == "index.html" and loops:
+            body = body.replace(b"</head>", b'<meta name="eizy-salsa-loops" content="local"></head>', 1)
+        self.send(body, ASSETS[path])
 
     def send_stems(self, stems):
         boundary = "eizy-" + secrets.token_hex(16)
@@ -198,12 +280,17 @@ class Handler(BaseHTTPRequestHandler):
 def serve():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--salsa-dir", type=Path, help="Carpeta local con los 73 MP3 de salsa")
     parser.add_argument("--open", action="store_true", help="Abrir en el navegador")
     parser.add_argument("--ai", action="store_true", help="Activar modelos instalados")
     for name in ENGINES:
         parser.add_argument(f"--{name}-python", default=sys.executable)
     args = parser.parse_args()
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
+        server.salsa = salsa_pack(args.salsa_dir)
+        if args.salsa_dir:
+            print("Salsa local activa." if server.salsa else
+                  "Paquete de salsa incompleto o incompatible. Se usará la percusión integrada.")
         server.engines = {}
         if args.ai:
             for key, package in ENGINES.items():

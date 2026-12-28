@@ -143,3 +143,83 @@ test('Reject invalid times, pitches and unknown treatments', () => {
   assert.throws(()=>arrange({...score,chords:[{at:0,dur:0,name:'C'}]}),/duraciones/)
   assert.throws(()=>arrange({...score,notes:[{at:0,dur:2,midi:190}]}),/melodía/)
 })
+
+test('Secondary minor turnaround, tritone and upper extensions resolve into the next bass', () => {
+  const input = {key:'C',beats:8,chords:[{name:'Cmaj7',at:0},{name:'Dm',at:4}]}
+  const chain = arrange(input,'sintesis').chords
+  assert.deepEqual(chain.map(c=>c.at),[0,2,3,4])
+  assert.deepEqual(chain.map(c=>c.name),['C6/9','Em11b5','A7b9b13','Dm11'])
+  const altered = chain[2].voicing.map(p=>p%12)
+  for (const p of [1,7,10,5]) assert.ok(altered.includes(p))
+  const sub = arrange(input,'cromatico').chords[1]
+  assert.equal(sub.name,'Eb13#11')
+  assert.ok([7,1,9,0].every(p=>sub.voicing.some(n=>n%12===p)))
+  assert.match(xmlChord(sub.name),/dominant-13th.*degree-value>11<.*degree-alter>1</)
+})
+
+test('The player model can favor an inversion without mutating the melody or the reference', () => {
+  const input = {beats:8,chords:[{name:'G7',at:0},{name:'Cm',at:4}],
+    notes:[{midi:75,dur:4,at:0},{midi:72,dur:4,at:4}]}
+  const original=structuredClone(input)
+  const model = sign => ({rank(hand,bass,lead,last) {
+    assert.ok([75,72].includes(lead))
+    assert.ok(hand.every(n=>n<lead-2 && n>=bass+7))
+    const score = sign*(hand[0]>=55?1:-1)
+    hand.fill(-1)
+    last.fill(-1)
+    return score
+  }})
+  const high=arrange(input,'sintesis',model(1))
+  const low=arrange(input,'sintesis',model(-1))
+  assert.notDeepEqual(high,low)
+  assert.deepEqual(high.chords.map(c=>c.name),low.chords.map(c=>c.name))
+  assert.ok([...high.chords,...low.chords].every(c=>c.voicing.every(p=>p>=46)))
+  assert.deepEqual(arrange(input,'base',{rank(){assert.fail()}}),arrange(input,'base'))
+  assert.deepEqual(arrange(input,'sintesis',{rank(){return NaN}}),arrange(input,'sintesis'))
+  assert.deepEqual(input,original)
+})
+
+test('The soprano stays above the piano. A sustained line constrains every subdivision', () => {
+  const input = {...score, notes:[{midi:71,at:0,dur:7},{midi:74,at:7,dur:5}]}
+  for (const style of styles.slice(1)) {
+    const take = arrange(input,style,{rank:hand=>hand.at(-1)/80})
+    for (const c of take.chords) {
+      const lead=Math.min(...input.notes.filter(n=>n.at<c.at+c.dur && n.at+n.dur>c.at).map(n=>n.midi))
+      assert.ok(c.voicing.at(-1)<=lead-3,style+' '+c.name)
+      assert.ok(c.voicing.length>=2 && c.voicing.length<=4)
+      for (const n of c.voicing) assert.ok(parseChord(c.name).pcs.includes(n%12))
+    }
+  }
+})
+
+test('The search resets after silence and preserves different durations and rests', () => {
+  const input={key:'C',beats:8,chords:[
+    {name:'C7',at:0,dur:2},{name:'Fm7',at:3,dur:1},{name:'N.C.',at:4},{name:'C',at:6}]}
+  for (const style of styles.slice(1)) {
+    const result=arrange(input,style)
+    assert.ok(!result.chords.some(c=>c.at<3 && c.at+c.dur>2))
+    const rest=result.chords.find(c=>c.at===4)
+    assert.deepEqual(rest,{name:'N.C.',at:4,dur:2,bass:null,voicing:[]})
+    assert.ok(result.chords.filter(c=>c.at!==4).every(c=>c.voicing.length>=2))
+  }
+})
+
+test('An explicit revoicing changes a single attack without disturbing the other hands', () => {
+  const input={beats:8,key:'C',chords:[{name:'Cmaj7',at:0},{name:'Dm',at:4}]}
+  const hands=arrange(input,'sintesis').chords.map(c=>c.voicing)
+  const other=arrange(input,'sintesis',{edit:{index:0,hands}}).chords.map(c=>c.voicing)
+  assert.notDeepEqual(other[0],hands[0])
+  assert.deepEqual(other.slice(1),hands.slice(1))
+})
+
+test('Chord spelling in the keyboard readout, score and MusicXML respects altered degrees',()=>{
+  require('../studio/harmony-score.js')
+  const {chordPitch,xml}=globalThis.EizyHarmonyScore
+  const name='A7b9b13'
+  assert.deepEqual([55,58,61,65].map(m=>chordPitch(m,'C',name).label),['Sol3','Si♭3','Do♯4','Fa4'])
+  assert.equal(chordPitch(63,'C','Emaj7').label,'Re♯4')
+  const piece={...score,beats:4,meter:'4/4',barBeats:4,key:'C',title:'Ejercicio',notes:[]}
+  const out=xml(piece,{chords:[{at:0,dur:4,name,bass:33,voicing:[55,58,61,65]}]},{octave:0,bpm:90})
+  assert.match(out,/<step>C<\/step><alter>1<\/alter>/)
+  assert.match(out,/<step>B<\/step><alter>-1<\/alter>/)
+})

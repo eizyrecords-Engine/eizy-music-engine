@@ -3,6 +3,8 @@
 (function (root) {
   'use strict'
   const MAX_BYTES = 8 * 1024 * 1024, MAX_BEATS = 4096, MAX_NOTES = 10000
+  const signs=root.EizySigns||(typeof require==='function'&&require('./harmony-signs.js'))
+  const form=root.EizyForm||(typeof require==='function'&&require('./harmony-form.js'))
   const EPS = 1e-6
   const pc = x => ((x % 12) + 12) % 12
   const clean = x => (x || '').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 120)
@@ -30,10 +32,11 @@
     const preferFlat = [1, 3, 5, 8, 10].includes(pc(tonic + (minor ? 3 : 0)))
     return (preferFlat ? flat : sharp)[pc(tonic)] + (minor ? 'm' : '')
   }
-  function signature(score, fifths, minor, transpose = 0) {
+  function signature(score, fifths, minor, transpose = 0, bar = null) {
     if (!Number.isInteger(fifths) || Math.abs(fifths) > 7) return
     const key = keyName(fifths * 7 + (minor ? 9 : 0) + transpose, minor)
     if (!score.key) score.key = key
+    if(bar)bar.key=key
     else if (key !== score.key) score.warnings.add('Hay cambios de tonalidad. Se muestra la tonalidad inicial.')
   }
   // Weight the pitch classes by sounding duration. Tonic, third and fifth
@@ -51,6 +54,102 @@
     }
     return key
   }
+  // Sweep both ends of the written notes. Simultaneous attacks occupy
+  // one column. Only the fingers held through a change receive a tie.
+  function notationOf(figures){
+    const points=new Map(),rests=[]
+    function point(at){
+      const key=round(at)
+      if(!points.has(key))points.set(key,{at:key,on:[],off:[]})
+      return points.get(key)
+    }
+    for(const f of figures){
+      if(f.midi==null){rests.push(f);continue}
+      point(f.at).on.push(f)
+      point(f.at+f.dur).off.push(f)
+    }
+    const boundaries=[...points.values()].sort((a,b)=>a.at-b.at)
+    const rows=[],slurs=new Map(),held=new Map(),pairs=[]
+    for(const [i,edge] of boundaries.entries()){
+      const at=edge.at,end=boundaries[i+1]?.at
+      if(end==null)break
+      const released=new Map()
+      for(const f of edge.off){
+        released.set(f.midi,f.owner)
+        const active=held.get(f.midi)
+        active?.delete(f)
+        if(!active?.size)held.delete(f.midi)
+      }
+      const sustain=new Set(held.keys())
+      for(const f of edge.on){
+        if(f.owner && f.owner===released.get(f.midi))sustain.add(f.midi)
+        if(!held.has(f.midi))held.set(f.midi,new Set())
+        held.get(f.midi).add(f)
+      }
+      if(!held.size)continue
+      check(held.size<=12,'Hay más de 12 alturas simultáneas. Separa las voces en pistas distintas.')
+      const keys=[...held.keys()].sort((a,b)=>a-b)
+      const row={at,dur:round(end-at),midi:keys.at(-1)}
+      const onsets=edge.on.filter(f=>f.signs)
+      for(const f of onsets){
+        const data={...f.signs}
+        if(Math.abs(f.dur-row.dur)>EPS){delete data.figure;delete data.tupletRatio;delete data.dots}
+        if(data.marks&&row.marks)data.marks=[...new Set([...row.marks,...data.marks])]
+        Object.assign(row,data)
+      }
+      if(keys.length>1)row.keys=keys
+      const prev=rows.at(-1)
+      if(prev && sustain.size && Math.abs(prev.at+prev.dur-at)<EPS){
+        const tied=(prev.keys||[prev.midi]).filter(m=>sustain.has(m))
+        if(tied.length && (prev.keys||row.keys))prev.tieKeys=tied
+        if(prev.midi===row.midi && tied.includes(prev.midi))prev.tie=true
+      }
+      for(const f of edge.on)for(const link of f.links||[]){
+        const id=f.channel+'.'+link.number
+        if(link.type==='start')slurs.set(id,row)
+        if(link.type==='stop'){
+          const first=slurs.get(id)
+          if(first && first!==row){
+            first.slurStart=true;row.slurEnd=true
+            pairs.push({first,row,number:Math.min(16,Math.max(1,parseInt(link.number)||1))})
+          }
+          slurs.delete(id)
+        }
+      }
+      rows.push(row)
+    }
+    if(pairs.some((p,i)=>i&&pairs[i-1].row.at>p.first.at)){
+      for(const p of pairs){
+        ;(p.first.slurStarts??=[]).push(p.number)
+        ;(p.row.slurEnds??=[]).push(p.number)
+      }
+    }
+    // Explicit rests carry their written dot and length. A rest in another
+    // voice cannot cover or split a sounding chord on the same staff.
+    const limit=rows.length
+    let cursor=0,j=0
+    for(const f of rests.sort((a,b)=>a.at-b.at||b.dur-a.dur)){
+      while(j<limit && rows[j].at+rows[j].dur<=f.at+EPS)j++
+      if(f.at<cursor-EPS || j<limit && rows[j].at<f.at+f.dur-EPS)continue
+      rows.push({at:round(f.at),dur:round(f.dur),midi:null,...f.signs})
+      cursor=f.at+f.dur
+    }
+    check(rows.length<=MAX_NOTES,'Elige una parte con menos de 10 000 figuras por pentagrama.')
+    return rows.sort((a,b)=>a.at-b.at)
+  }
+  function guide(rows){
+    const melody=[]
+    let prev
+    for(const row of rows){
+      const {at,midi,dur}=row
+      if(midi!=null){
+        if(prev?.tie && prev.midi===midi)melody.at(-1).dur=round(melody.at(-1).dur+dur)
+        else melody.push({at,midi,dur})
+      }
+      prev=row
+    }
+    return melody
+  }
   function finish(score) {
     const { notes, warnings } = score
     check(notes.length, 'Esta parte no tiene notas con altura. Elige una parte melódica.')
@@ -62,20 +161,20 @@
     check(score.beats >= 1 / 480 && (!score.pickup || score.pickup >= 1 / 480) && score.bpm > 0,
       'Revisa la duración y el tempo de la partitura.')
     check(Math.ceil(score.beats / score.barBeats) <= 8192, 'Reduce el número de compases.')
-    // Prefer the top note on simultaneous attacks. Do not split a sustained
-    // upper voice when the accompaniment moves below it.
-    const melody = []
-    notes.sort((a, b) => a.at - b.at || b.midi - a.midi || b.dur - a.dur)
-    for (const n of notes) {
-      const prev = melody.at(-1)
-      if (prev && n.at < prev.at + prev.dur - EPS) {
-        warnings.add('Parte polifónica. Se ha seleccionado una línea superior. Revisa la melodía.')
-        if (Math.abs(prev.at - n.at) < EPS || (n.midi < prev.midi && n.at + n.dur <= prev.at + prev.dur + EPS)) continue
-        prev.dur = round(n.at - prev.at)
-      }
-      melody.push({ at: round(n.at), dur: round(n.dur), midi: n.midi })
-    }
-    score.notes = melody
+    // Keep the single-note guide used by the harmony engine separate from
+    // what is engraved and played. Never collapse the other hand into it.
+    notes.sort((a,b)=>a.at-b.at||b.midi-a.midi||b.dur-a.dur)
+    const overlap=notes.some((n,i)=>i>0 && n.at<notes[i-1].at+notes[i-1].dur-EPS)
+    if(score.figures || score.lowerFigures || overlap){
+      score.written=notationOf(score.figures||notes)
+      if(score.lowerFigures?.length)score.lower=notationOf(score.lowerFigures)
+      score.notes=guide(score.written)
+      if(score.lower || score.written.some(n=>n.keys?.length>1))
+        warnings.add('Parte polifónica. La línea superior guía la armonía. La partitura conserva las notas simultáneas.')
+      delete score.figures
+      delete score.lowerFigures
+    }else score.notes=notes.map(n=>({at:round(n.at),dur:round(n.dur),midi:n.midi}))
+    const melody=score.notes
     if (!score.key) {
       score.key = estimatedKey(melody)
       warnings.add('Tonalidad estimada a partir de la melodía. Confírmala antes de tocar.')
@@ -91,8 +190,12 @@
     }
     chords.forEach((c, i) => { c.dur = round((chords[i + 1]?.at ?? score.beats) - c.at) })
     score.chords = chords
+    if(score.lower || score.written?.some(n=>n.keys?.length>1))
+      score.reading=chords.length?'text':'empty'
     score.warnings = Array.from(warnings)
-    return score
+    const bars=score.physical
+    delete score.physical
+    return bars?signs.unfold(score,bars,true):score
   }
 
   // MXL packages use a ZIP central directory and META-INF/container.xml.
@@ -177,7 +280,7 @@
   const text = (el, tag) => one(el, tag)?.textContent.trim() || ''
   const descendant = (el, tag) => el.getElementsByTagNameNS('*', tag)[0]
   const lengths = { maxima: 32, long: 16, breve: 8, whole: 4, half: 2, quarter: 1, eighth: .5,
-    '16th': .25, '32nd': .125, '64th': .0625, '128th': 1 / 32, '256th': 1 / 64 }
+    '16th': .25, '32nd': .125, '64th': .0625, '128th': 1 / 32, '256th': 1 / 64, '512th': 1 / 128, '1024th': 1 / 256 }
   function noteDuration(el, divisions, bar) {
     if (one(el, 'duration')) return Number(text(el, 'duration')) / divisions
     if (one(el, 'rest')?.getAttribute('measure') === 'yes') return bar
@@ -225,11 +328,12 @@
     for (const degree of all(el, 'degree')) {
       const type = text(degree, 'degree-type'), value = Number(text(degree, 'degree-value'))
       const alter = Number(text(degree, 'degree-alter'))
+      if(type==='subtract'&&!alter&&[1,2,3,4,5,6,7,9,11,13].includes(value)){suffix+='no'+value;continue}
       if (type === 'subtract' || !Number.isInteger(value) || value < 1 || value > 13 || ![-1, 0, 1].includes(alter)) {
         score.warnings.add('Hay grados omitidos o especiales. Revisa el cifrado.')
         continue
       }
-      if (alter) suffix += (alter === -1 ? 'b' : '#') + value
+      if (alter) suffix += (suffix?'':'add')+(alter === -1 ? 'b' : '#') + value
       else if (value === 7 && /^sus/.test(suffix)) suffix = '7' + suffix
       else if (value === 9 && suffix === '6') suffix = '6/9'
       else if (value === 9 && /^(m|maj)?7$/.test(suffix)) suffix = suffix.slice(0, -1) + value
@@ -257,7 +361,8 @@
   // Backup and forward move the cursor without changing other voices.
   function readPart(part, score, chordsOnly = false) {
     let divisions = 1, shift = 0, start = 0
-    const ties = new Map()
+    const ties = new Map(), grace=new Map(), dynamics=[]
+    if(!chordsOnly)score.figures=[]
     const measures = all(part, 'measure')
     const starts = []
     for (const [i, measure] of measures.entries()) {
@@ -281,7 +386,7 @@
           if (key && text(key, 'fifths')) {
             const mode = text(key, 'mode')
             if (mode && !['major', 'minor'].includes(mode)) score.warnings.add('Armadura modal. Verifica la tonalidad.')
-            signature(score, Number(text(key, 'fifths')), mode === 'minor', shift)
+            signature(score, Number(text(key, 'fifths')), mode === 'minor', shift,score.physical?.[i])
           }
         } else if (tag === 'harmony') {
           const name = harmony(el, shift, score)
@@ -290,6 +395,8 @@
           if (name) score.chords.push({ at: Math.max(0, at), name })
         } else if (tag === 'sound' || tag === 'direction') {
           readTempo(el, score)
+          const d=signs.dynamic(descendant(el,'dynamics'))
+          if(d&&!chordsOnly)dynamics.push({dynamic:d,at:start+pos+Number(text(el,'offset'))/divisions,staff:Number(text(el,'staff'))||0})
         } else if (tag === 'backup' || tag === 'forward') {
           const distance = Number(text(el, 'duration')) / divisions
           check(Number.isFinite(distance) && distance > 0, 'Desplazamiento rítmico inválido.')
@@ -297,8 +404,14 @@
           check(pos >= -EPS, 'Una voz empieza antes de su compás. Revisa el MusicXML.')
           pos = Math.max(0, pos)
         } else if (tag === 'note') {
+          const channel=[text(el,'voice')||'1',text(el,'staff')||'1'].join('.')
           if (one(el, 'grace')) {
-            score.warnings.add('Se omiten las notas de adorno sin duración.')
+            const note=one(el,'pitch')
+            if(note&&!chordsOnly){
+              const list=grace.get(channel)||[]
+              if(list.length<16)list.push(pitch(note,'',shift,score))
+              grace.set(channel,list)
+            }
             continue
           }
           const dur = noteDuration(el, divisions, score.barBeats || 4)
@@ -306,9 +419,10 @@
           if (!one(el, 'chord')) { attack = pos; pos += dur }
           furthest = Math.max(furthest, attack + dur)
           const note = one(el, 'pitch')
+          const staff=Number(text(el,'staff'))||1
           if (note && !chordsOnly) {
             const midi = pitch(note, '', shift, score)
-            const key = [text(el, 'voice'), text(el, 'staff'), midi].join('.')
+            const key = channel+'.'+midi
             const links = [...all(el, 'tie'), ...all(one(el, 'notations'), 'tied')].map(t => t.getAttribute('type'))
             const at = start + attack
             let n = ties.get(key)
@@ -318,8 +432,16 @@
               n = { at, dur, midi }
               score.notes.push(n)
             }
+            const arcs=all(el,'notations').flatMap(part=>all(part,'slur')).map(mark=>({
+              type:mark.getAttribute('type'),number:mark.getAttribute('number')||'1'
+            }))
+            const data=signs.read(el)
+            if(grace.has(channel)){data.grace=grace.get(channel);grace.delete(channel)}
+            score.figures.push({at,dur,midi,owner:n,channel,links:arcs,staff,signs:data})
             if (links.includes('start') || links.includes('continue')) ties.set(key, n)
             else ties.delete(key)
+          }else if(!chordsOnly && one(el,'rest')){
+            score.figures.push({at:start+attack,dur,midi:null,staff,signs:signs.read(el)})
           }
         }
         furthest = Math.max(furthest, pos)
@@ -335,6 +457,17 @@
       check(start <= MAX_BEATS + EPS, 'Elige un fragmento de hasta 4096 negras.')
     }
     score.beats = round(start)
+    if(grace.size)score.warnings.add('Quedan adornos sin nota principal al final de la parte.')
+    if(dynamics.length){
+      dynamics.sort((a,b)=>a.at-b.at)
+      for(const staff of new Set(score.figures.map(f=>f.staff))){
+        const list=dynamics.filter(d=>!d.staff||d.staff===staff)
+        let i=0
+        for(const f of score.figures.filter(f=>f.staff===staff&&f.midi!=null).sort((a,b)=>a.at-b.at)){
+          while(i<list.length&&list[i].at<=f.at+EPS)f.signs.dynamic=list[i++].dynamic
+        }
+      }
+    }
     return starts
   }
   function fromXML(bytes, score) {
@@ -349,9 +482,29 @@
     check(selected, 'Elige una parte de la lista.')
     score.parts = available.map((p, i) => names.get(p.getAttribute('id')) || ('Parte ' + (i + 1)))
     score.title = clean(text(one(doc, 'work'), 'work-title') || text(doc, 'movement-title')) || score.title
-    if (descendant(selected, 'repeat')) score.warnings.add('Se lee el orden escrito, sin desplegar repeticiones.')
     if (!descendant(selected, 'time')) measureMeter(descendant(parts[0], 'time'), score)
+    const bars=form.read(all(selected,'measure'))
+    if(parts[0]!==selected&&all(parts[0],'measure').length===bars.length){
+      form.read(all(parts[0],'measure')).forEach(({repeatBars,...shared},i)=>{bars[i]={...shared,...bars[i]}})
+    }
+    score.physical=bars
     const starts = readPart(selected, score)
+    score.physical=bars.map((b,i)=>({...b,at:starts[i],dur:round((starts[i+1]??score.beats)-starts[i])}))
+    const staves=[...new Set(score.figures.filter(n=>n.midi!=null).map(n=>n.staff))].sort((a,b)=>a-b)
+    if(staves.length>1){
+      score.lowerFigures=score.figures.filter(n=>n.staff!==staves[0])
+      score.figures=score.figures.filter(n=>n.staff===staves[0])
+      if(staves.length>2)score.warnings.add('Los pentagramas inferiores se han combinado en una sola línea de acompañamiento.')
+    }else if(score.partIndex===0 && score.parts[0]==='Mano derecha' && score.parts[1]==='Mano izquierda'){
+      // EIZY exports each hand separately so it can carry its own instrument.
+      const lower={notes:[],chords:[],warnings:new Set(),barBeats:score.barBeats}
+      const positions=readPart(available[1],lower)
+      if(positions.length===starts.length && starts.every((x,i)=>Math.abs(x-positions[i])<EPS) &&
+        Math.abs(lower.beats-score.beats)<EPS && (!lower.meter || lower.meter===score.meter)){
+        score.lowerFigures=lower.figures
+        check(score.notes.length+lower.notes.length<=MAX_NOTES,'Elige un fragmento de hasta 10 000 notas.')
+      }else score.warnings.add('Los compases de las dos manos no coinciden. Usa el selector de parte para alternarlas.')
+    }
     if (!score.bpm) {
       const direction = Array.from(parts[0].getElementsByTagNameNS('*', 'sound')).find(x => x.hasAttribute('tempo'))
       if (direction) readTempo(direction, score)
@@ -414,6 +567,13 @@
           const length = vlq()
           check(cursor + length <= end, invalid)
           if (type === 3) name = clean(utf8(bytes.subarray(cursor, cursor + Math.min(length, 250))))
+          // EIZY writes the harmonic timeline as standard MIDI markers.
+          // Keep only explicit, valid symbols, skipping ordinary markers.
+          if(type===6 && length && length<=48 && score.chords.length<4096){
+            const name=clean(utf8(bytes.subarray(cursor,cursor+length)))
+            const engine=root.EizyHarmonyEngine || (typeof require==='function' && require('./harmony-engine.js'))
+            if(engine?.parseChord(name))score.chords.push({at,name})
+          }
           if (type === 81 && length === 3) {
             const micros = bytes[cursor] * 65536 + data.getUint16(cursor + 1)
             tempo(score, 60000000 / micros)
@@ -444,7 +604,7 @@
         for (const [midi, at] of track.on) if (tick / ppq > at) track.notes.push({ at, dur: tick / ppq - at, midi })
         if (!track.notes.length) continue
         const label = name || 'Pista ' + (i + 1)
-        tracks.push({ name: label + ' · canal ' + (ch + 1), notes: track.notes, beats: tick / ppq })
+        tracks.push({ label,name: label + ' · canal ' + (ch + 1), notes: track.notes, beats: tick / ppq })
       }
     }
     check(tracks.length, 'El MIDI no tiene notas melódicas. Se excluye el canal 10 de percusión.')
@@ -453,6 +613,11 @@
     score.parts = tracks.map(t => t.name)
     score.notes = chosen.notes
     score.beats = chosen.beats
+    if(format===1 && !score.partIndex && chosen.label==='Mano derecha' && tracks[1]?.label==='Mano izquierda'){
+      check(chosen.notes.length+tracks[1].notes.length<=MAX_NOTES,'Elige un fragmento de hasta 10 000 notas.')
+      score.lowerFigures=tracks[1].notes
+      score.beats=Math.max(score.beats,tracks[1].beats)
+    }
   }
 
   async function read(file, partIndex = 0) {

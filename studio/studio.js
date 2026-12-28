@@ -3,6 +3,10 @@
   const $ = id => document.getElementById(id)
   const dsp = window.EizyDSP, formats = window.EizyFormats
   const paths = {
+    book: 'M3 4h4q5 0 5 4v13q0-3-5-3H3z M21 4h-4q-5 0-5 4v13q0-3 5-3h4z',
+    world: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M2 12h20M12 2c-6 5-6 15 0 20 6-5 6-15 0-20',
+    heart:'M12 21 3 12C-3 4 7 0 12 7 17 0 27 4 21 12Z',
+    scan:'M3 8V4h5m8 0h5v4m0 8v4h-5m-8 0H3v-4m0-4h18M8 8h8M8 16h8',
     open: 'M3 19V5h7l2 3h8v3 M3 19l3-8h16l-3 8z',
     save: 'M4 3h12l5 5v13H3V3z M8 3v6h8V3 M8 21v-8h8v8',
     help: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M9 9a3 3 0 1 1 4 3q-1 .5-1 2m0 3h.01',
@@ -469,7 +473,11 @@
   for (const type of ['dragover','drop','dragleave']) $('drop').addEventListener(type, e => {
     e.preventDefault()
     $('drop').classList.toggle('drag', type === 'dragover')
-    if (type === 'drop') addFiles([...e.dataTransfer.files])
+    if (type === 'drop') {
+      const f=e.dataTransfer.files[0]
+      if(f && harmonyView.accepts(f) && !busy && !recording){workspace(true);harmonyView.import(f)}
+      else addFiles([...e.dataTransfer.files])
+    }
   })
   $('save').onclick = () => work('Guardando la sesión…', async () => {
     const value = formats.session($('title').value, bpm(), +$('master').value, tracks)
@@ -658,7 +666,7 @@
   $('setup').onclick = $('help').onclick = () => $('guide').showModal()
   $('close').onclick = () => $('guide').close()
   document.addEventListener('keydown', e => {
-    if (!$('harmony').hidden || busy || recording || $('guide').open || e.target.closest('input,select,textarea,button') || e.repeat) return
+    if (!$('harmony').hidden || busy || recording || document.querySelector('dialog[open]') || e.target.closest('input,select,textarea,button') || e.repeat) return
     if (e.code === 'Space') { e.preventDefault(); $('play').click() }
     if (e.key === 'Home') { e.preventDefault(); seek(0) }
   })
@@ -703,7 +711,12 @@
       (different ? ' La cuadrícula de la sesión sigue a ' + bpm() + ' BPM.' : '') +
       (tracks.some(t => t.solo) ? ' Hay otras pistas en solo.' : ''))
   }
-  const harmonyView = window.EizyHarmony.mount({ audioContext, icon, fill, clock, download, warn, addHarmony })
+  function checkRoom(count,frames,offset){
+    const clip={duration:frames/44100}
+    try{check(tracks.concat(Array(count).fill({original:clip,buffer:clip,offset})))}
+    catch(err){throw Error(err.message+' Prueba a desmarcar «Separar en Multipista».')}
+  }
+  const harmonyView = window.EizyHarmony.mount({ audioContext, icon, fill, clock, download, warn, addHarmony, checkRoom, openPanel:()=>{if(busy||recording)return false;workspace(true);return true} })
   $('mixTab').onclick = () => workspace(false)
   $('harmonyTab').onclick = () => workspace(true)
   $('toHarmony').onclick = () => {
@@ -717,7 +730,14 @@
   }
   new ResizeObserver(layout).observe($('drop'))
   sizeTitle(); fill($('master')); render(null); frame()
-  if (location.hash === '#harmony') workspace(true)
+  if (location.hash === '#harmony'||location.hash.startsWith('#mundo')) workspace(true)
+  window.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault()})
+  window.addEventListener('drop',e=>{
+    e.preventDefault()
+    const f=e.dataTransfer.files[0]
+    if (!f || e.defaultPrevented && e.target.closest('#harmony,#drop')) return
+    if (!busy&&!recording&&harmonyView.accepts(f)) { workspace(true); harmonyView.import(f) }
+  })
   if (['127.0.0.1','localhost'].includes(location.hostname)) {
     fetch('api/capabilities').then(r => r.ok ? r.json() : {}).then(data => { ai = data; lab() }).catch(() => {})
   }

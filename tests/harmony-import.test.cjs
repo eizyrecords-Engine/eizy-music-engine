@@ -167,3 +167,169 @@ test('Explicit format and size failures', async () => {
   await assert.rejects(read(file('<hello/>')), /score-partwise/)
   await assert.rejects(read(file(xml('<measure><note><rest/><duration>4</duration></note></measure>'))), /altura/)
 })
+
+test('Separate written and sounding figures round trip through MusicXML with rests, slurs and tie chains',async()=>{
+  require('../studio/harmony-engine.js')
+  require('../studio/harmony-score.js')
+  const original=xml('<measure><attributes><divisions>2</divisions></attributes>'+
+    '<note><rest/><duration>1</duration></note>'+
+    note('C',3,'<tie type="start"/><notations><slur type="start" number="4"/></notations>')+
+    note('C',4,'<tie type="stop"/><tie type="start"/>')+'</measure><measure>'+
+    note('C',1,'<tie type="stop"/>')+
+    note('D',2,'<notations><slur type="stop" number="4"/></notations>')+
+    '<note><rest/><duration>3</duration></note><note><rest/><duration>2</duration></note></measure>')
+  const score=await read(file(original))
+  assert.deepEqual(score.notes,[{at:.5,dur:4,midi:60},{at:4.5,dur:1,midi:62}])
+  assert.deepEqual(score.written,[
+    {at:0,dur:.5,midi:null},{at:.5,dur:1.5,midi:60,tie:true,slurStart:true},
+    {at:2,dur:2,midi:60,tie:true},{at:4,dur:.5,midi:60},{at:4.5,dur:1,midi:62,slurEnd:true},
+    {at:5.5,dur:1.5,midi:null},{at:7,dur:1,midi:null}])
+  const saved=globalThis.EizyHarmonyScore.xml(score,{chords:[]})
+  const restored=await read(file(saved))
+  assert.deepEqual(restored.written,score.written)
+  assert.deepEqual(restored.notes,score.notes)
+  assert.ok(!('figures' in score))
+})
+
+test('Written polyphony retains simultaneous lower notes and slurs, omitting overlapping rests',async()=>{
+  const score=await read(file(xml('<measure>'+
+    note('G',2,'<voice>1</voice>')+note('F',2,'<voice>1</voice>')+
+    '<backup><duration>4</duration></backup>'+
+    note('C',1,'<voice>2</voice><notations><slur type="start"/></notations>')+
+    '<note><rest/><duration>1</duration><voice>2</voice></note>'+
+    note('D',2,'<voice>2</voice><notations><slur type="stop"/></notations>')+
+    '</measure>')))
+  assert.deepEqual(score.notes,[{at:0,dur:2,midi:67},{at:2,dur:2,midi:65}])
+  assert.deepEqual(score.written,[
+    {at:0,dur:1,midi:67,keys:[60,67],slurStart:true,tie:true,tieKeys:[67]},
+    {at:1,dur:1,midi:67},{at:2,dur:2,midi:65,keys:[62,65],slurEnd:true}
+  ])
+})
+
+test('Grand-staff MusicXML keeps simultaneous hands, fourths, sixths, partial ties and independent rests',async()=>{
+  require('../studio/harmony-engine.js')
+  require('../studio/harmony-score.js')
+  const group=(step,duration,staff,extra='',add=false)=>{
+    const text=note(step,duration,extra+'<staff>'+staff+'</staff>')
+      .replace('<octave>4','<octave>'+(staff===1?4:3))
+    return add?text.replace('<note>','<note><chord/>'):text
+  }
+  const input=xml('<measure><attributes><staves>2</staves></attributes>'+
+    group('C',2,1,'<tie type="start"/>')+group('F',2,1,'',true)+
+    group('C',2,1,'<tie type="stop"/>')+group('A',2,1,'',true)+
+    '<backup><duration>4</duration></backup>'+
+    '<note><rest/><duration>1</duration><staff>2</staff></note>'+
+    group('E',1,2,'<notations><slur type="start"/></notations>')+
+    group('G',2,2,'<notations><slur type="stop"/></notations>')+
+    group('B',2,2,'',true)+'</measure>')
+  const s=await read(file(input))
+  assert.deepEqual(s.notes,[{at:0,dur:2,midi:65},{at:2,dur:2,midi:69}])
+  assert.deepEqual(s.written,[
+    {at:0,dur:2,midi:65,keys:[60,65],tieKeys:[60]},
+    {at:2,dur:2,midi:69,keys:[60,69]}])
+  assert.deepEqual(s.lower,[
+    {at:0,dur:1,midi:null},{at:1,dur:1,midi:52,slurStart:true},
+    {at:2,dur:2,midi:59,keys:[55,59],slurEnd:true}])
+  const restored=await read(file(globalThis.EizyHarmonyScore.xml(s,{source:true})))
+  assert.deepEqual(restored.written,s.written)
+  assert.deepEqual(restored.lower,s.lower)
+  assert.deepEqual(restored.parts,['Mano derecha','Mano izquierda'])
+  assert.equal(restored.beats,4)
+  assert.equal(restored.reading,'empty')
+})
+
+test('Overlapping voices prolong held fingers while equally pitched repeated attacks stay separate',async()=>{
+  const s=await read(file(xml('<measure>'+note('C',4)+
+    '<backup><duration>4</duration></backup>'+
+    note('E',1)+note('E',1)+note('G',2)+'</measure>')))
+  assert.deepEqual(s.written.map(n=>n.keys),[[60,64],[60,64],[60,67]])
+  assert.deepEqual(s.written.map(n=>n.tieKeys),[[60],[60],undefined])
+  assert.deepEqual(s.notes.map(n=>n.midi),[64,64,67])
+})
+
+test('MIDI named hand tracks are paired on the original timeline with independent note-offs',async()=>{
+  const named=(name,data)=>{
+    const label=Buffer.from(name)
+    const bytes=[0,255,3,label.length,...label,...data,0,255,47,0]
+    return [...Buffer.from('MTrk'),0,0,0,bytes.length,...bytes]
+  }
+  const bytes=Uint8Array.from([...Buffer.from('MThd'),0,0,0,6,0,1,0,2,0,96,
+    ...named('Mano derecha',[0,255,6,4,...Buffer.from('Idea'),0,255,6,3,...Buffer.from('Fm7'),0,144,60,96,0,144,65,96,96,128,65,0,0,144,69,90,96,128,69,0,0,128,60,0]),
+    ...named('Mano izquierda',[96,145,42,87,96,129,42,0,96,145,40,87,96,129,40,0])])
+  const s=await read(file(bytes,'dos-manos.mid'))
+  assert.equal(s.beats,4)
+  assert.equal(s.reading,'text')
+  assert.deepEqual(s.chords,[{at:0,dur:4,name:'Fm7'}])
+  assert.deepEqual(s.written,[
+    {at:0,dur:1,midi:65,keys:[60,65],tieKeys:[60]},
+    {at:1,dur:1,midi:69,keys:[60,69]}])
+  assert.deepEqual(s.lower,[{at:1,dur:1,midi:42},{at:3,dur:1,midi:40}])
+  const solo=await read(file(bytes,'dos-manos.mid'),1)
+  assert.deepEqual(solo.notes,s.lower)
+  assert.equal(solo.lower,undefined)
+})
+
+test('Volver a abrir el MIDI y MusicXML de A conserva los ataques por mano, silencios y cifrado',async()=>{
+  const reading=require('../studio/harmony-reading.js')
+  const {encode}=require('../studio/harmony-midi.js')
+  require('../studio/harmony-score.js')
+  const notation=globalThis.EizyHarmonyScore
+  const hands=reading.assemble([{midi:72,dur:1,keys:[64,72],tieKeys:[64]},{midi:74,keys:[64,74],dur:3}],
+    [{name:'Cmaj7',at:0}],'4/4',[{midi:null,dur:1},{midi:55,dur:3,keys:[48,55]}])
+  const score={...hands,key:'C',bpm:104,title:'Ejercicio de enlaces',reading:'text'}
+  const source={...reading.base(score),source:true}
+  const mid=await encode(score,source,{groove:'none'})
+  for(const f of [file(mid,'piano.mid'),file(notation.xml(score,source))]){
+    const r=await read(f)
+    assert.deepEqual(reading.attacks(r.written),reading.attacks(score.written))
+    assert.deepEqual(reading.attacks(r.lower),reading.attacks(score.lower))
+    assert.deepEqual(r.chords,score.chords)
+    assert.equal(r.bpm,104)
+  }
+})
+
+test('A MusicXML simile borrows rhythm, while a new harmony and written second ending stay in place',async()=>{
+  const harmony=step=>'<harmony><root><root-step>'+step+'</root-step></root><kind>major</kind></harmony>'
+  const simile=type=>'<attributes><measure-style><measure-repeat type="'+type+'">1</measure-repeat></measure-style></attributes>'
+  const music=xml('<measure><barline location="left"><repeat direction="forward"/></barline>'+harmony('C')+
+    note('C',2,'<notations><articulations><accent/></articulations></notations>')+note('C',2)+'</measure>'+
+    '<measure>'+simile('start')+harmony('F')+'<note><rest measure="yes"/><duration>4</duration></note></measure>'+
+    '<measure>'+simile('stop')+'<barline location="left"><ending number="1" type="start"/></barline>'+
+    note('D',4)+'<barline location="right"><ending number="1" type="stop"/><repeat direction="backward"/></barline></measure>'+
+    '<measure><barline location="left"><ending number="2" type="start"/></barline>'+harmony('C')+note('C',4)+'</measure>')
+  const s=await read(file(music))
+  assert.deepEqual(s.form.order,[0,1,2,0,1,3])
+  assert.deepEqual(s.form.source,[0,0,2,0,0,3])
+  assert.deepEqual(s.chords.map(c=>[c.at,c.name]),[[0,'C'],[4,'F'],[12,'C'],[16,'F'],[20,'C']])
+  assert.equal(s.written.filter(n=>n.marks?.includes('accent')).length,4)
+  assert.equal(s.beats,24)
+  const {sanitize}=await import('../web/library.mjs')
+  assert.deepEqual(sanitize({score:s}).score.form,s.form)
+})
+
+test('Grace notes, an altered chord, simultaneous slurs and a tied attack survive import and playback',async()=>{
+  const arc=(type,n)=>'<slur type="'+type+'" number="'+n+'"/>'
+  const data=xml('<measure><direction><direction-type><dynamics><p/></dynamics></direction-type></direction>'+
+    '<harmony><root><root-step>C</root-step></root><kind>dominant</kind>'+
+    '<degree><degree-value>5</degree-value><degree-alter>0</degree-alter><degree-type>subtract</degree-type></degree></harmony>'+
+    '<note><grace/><pitch><step>B</step><octave>3</octave></pitch></note>'+
+    note('C',1,'<tie type="start"/><notations>'+arc('start',1)+'</notations>')+
+    note('C',1,'<tie type="stop"/><notations>'+arc('start',2)+'</notations>')+
+    note('D',1,'<notations>'+arc('stop',2)+'<articulations><staccato/></articulations></notations>')+
+    note('E',1,'<notations>'+arc('stop',1)+'<ornaments><trill-mark/></ornaments></notations>')+'</measure>')
+  const s=await read(file(data))
+  assert.equal(s.chords[0].name,'C7no5')
+  assert.deepEqual(s.written[0].grace,[59])
+  assert.deepEqual(s.written[1].slurStarts,[2])
+  assert.deepEqual(s.written[3].slurEnds,[1])
+  assert.equal(s.notes.length,3)
+  const rows=require('../studio/harmony-audio.js').hands(s,{source:true}).lead
+  assert.deepEqual(rows.slice(0,3).map(n=>n.midi),[59,60,62])
+  assert.equal(rows[2].gate,.45)
+  assert.equal(rows[2].at,2)
+  assert.ok(rows[0].velocity<rows[1].velocity&&rows[1].velocity<1)
+  assert.equal(rows.length,11)
+  assert.equal(rows.at(-1).at+rows.at(-1).dur,4)
+  const {sanitize}=await import('../web/library.mjs')
+  assert.deepEqual(sanitize({score:s}).score.written,s.written)
+})

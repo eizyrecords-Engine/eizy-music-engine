@@ -1,14 +1,16 @@
-/* EIZY Harmony: four sample-aligned mono stems. All times in the score are
-   quarter notes. Oscillators and drum resonances are synthesized locally. */
+/* EIZY Harmony: sample-aligned mono stems. All times in the score are
+   quarter notes. Acoustic multisamples and the reed model are rendered locally. */
 ;(function (root) {
   'use strict'
+  const signs=root.EizySigns||(typeof require==='function'&&require('./harmony-signs.js'))
+  const reading=root.EizyReading||(typeof require==='function'&&require('./harmony-reading.js'))
   const rate = 44100, tau = Math.PI * 2
   const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x))
   const near = x => Math.abs(x - Math.round(x)) < .00001
   const smooth = x => x >= 1 ? 1 : x <= 0 ? 0 : x * x * (3 - 2 * x)
 
   // Move a shared eighth-note boundary once. Leave a beat with tuplets or
-  // finer subdivisions alone, preserve rests, and never swing the piano comp.
+  // finer subdivisions alone, preserve rests, with an independent swing ratio per part.
   function phrase(score, swing = 50) {
     const notes = score.notes || [], pickup = score.pickup || 0
     const amount = (clamp(Number(swing) || 50, 50, 67) - 50) / 100
@@ -30,22 +32,6 @@
     })
   }
 
-  // One damped resonator. Stopping after eight decay constants saves most
-  // of the work on upper harmonics without truncating the fundamental.
-  function mode(x, hz, decay, gain, phase = 0) {
-    if (hz >= rate * .45) return
-    const w = hz * tau / rate, r = Math.exp(-1 / (decay * rate))
-    let a = Math.sin(phase - w) * gain / r, b = Math.sin(phase) * gain
-    const c = 2 * r * Math.cos(w), k = r * r
-    const end = Math.min(x.length, Math.ceil(8 * decay * rate))
-    for (let i = 0; i < end; i++) {
-      x[i] += b
-      const next = c * b - k * a
-      a = b
-      b = next
-    }
-  }
-
   function unitPeak(x) {
     let peak = 1e-9
     for (let i = 0; i < x.length; i++) peak = Math.max(peak, Math.abs(x[i]))
@@ -53,33 +39,34 @@
     return x
   }
 
-  // A warm piano with a brief hammer transient, slightly stretched partials
-  // and sympathetic unison strings. Bass uses a plucked, single-string model.
-  function strings(f, bass, length) {
-    const x = new Float32Array(length)
-    const weights = bass ? [1, .61, .28, .10, .085, .04, .015] :
-      [.96, .54, .29, .18, .11, .07, .038, .012, .018, .022, .016, .009]
-    const sustain = clamp((261 / f) ** .37, .38, 1.55)
-    const stretch = bass ? .000008 : .000043 + .000018 * (Math.min(4, f / 440)) ** 2
-    weights.forEach((amp, j) => {
-      const h = j + 1, hz = f * h * Math.sqrt(1 + stretch * (h * h - 1))
-      const t = sustain * (bass ? .73 : 1.12) / (1 + .19 * j + .051 * j * j)
-      const phase = h * (bass ? .64 : 1.36) + j * j * .17
-      mode(x, hz, t, amp, phase)
-      if (!bass && j < 4) {
-        mode(x, hz * 1.00094, t * 1.22, .35 * amp, phase + .64)
-        mode(x, hz * .99937, t * .87, .25 * amp, phase - .47)
-      }
-      mode(x, hz, .026 + .036 / h, .43 * Math.sqrt(amp), phase - .51)
-    })
-    // Band-limited early reflections from the soundboard.
-    let body = 0
-    for (let i = 0; i < x.length; i++) {
-      body += .39 * ((i < 491 ? 0 : x[i - 491]) - body)
-      x[i] = (x[i] + .112 * body - (i < 809 ? 0 : .056 * x[i - 809])) *
-        smooth(i / (rate * (bass ? .005 : .0026)))
+  // These are individual strikes, never time-stretched backing tracks.
+  // Keys use two dynamic layers, and bass takes carry measured pitch offsets.
+  const instruments = root.EizyInstruments || (typeof require==='function' && require('./harmony-instruments.js'))
+  const lowKeys = [[28,-3.1],[31,-1.2],[34,5],[36,-19.5],[40,-.6],[44,-20.5],[45,22.6],[49,.2],[52,.1]]
+  function keySample(bank, midi, bass, soft, tuning) {
+    const [key,cents]=bass ? lowKeys.reduce((a,b)=> Math.abs(b[0]-midi)<Math.abs(a[0]-midi)?b:a) :
+      [clamp(Math.round(midi/4)*4,40,88),0]
+    const sample=bank[bass ? key : (soft?'mp':'mf')+key]
+    const step=tuning/440*2**((midi-key-(cents+(!bass && key===68 && !soft ? .98:0))/100)/12)
+    return {sample,step}
+  }
+  // Four point interpolation keeps quiet piano tails smooth at 432 Hz.
+  function interpolate(x, p, f) {
+    const a=x[p-1],b=x[p],c=x[p+1],d=x[p+2]
+    return b+.5*f*(c-a+f*(2*a-5*b+4*c-d+f*(3*(b-c)+d-a)))
+  }
+  function keyStroke(out, bank, midi, bass, soft, tuning, start, count, level, gate) {
+    const {sample:x,step}=keySample(bank,midi,bass,soft,tuning)
+    const release=(bass?.056:soft?.093:.105)*rate
+    const hold=count*gate
+    const max=Math.min(out.length-start,Math.ceil(hold+release),Math.floor((x.length-3)/step))
+    const fade=Math.min(max/2,rate*.009)
+    for(let i=1;i<max;i++){
+      const index=1+i*step, j=Math.floor(index)
+      const value=interpolate(x,j,index-j)
+      const decay=smooth(1-(i-hold)/release)
+      out[start+i]+=value*level*decay*smooth(i/18)*smooth((max-i)/fade)
     }
-    return unitPeak(x)
   }
 
   // A reed has both even and odd harmonics. The formants stay fixed as the
@@ -122,149 +109,338 @@
     }
   }
 
-  // Resonant drum bodies and filtered, deterministic stick/wire sounds.
-  // Each line gives [duration, noise decay, ...[frequency, decay, strength]].
-  const kit = {
-    kick:  [.42, .007, [96, .046, .28]],
-    rim:   [.14, .007, [555, .023, .88], [1190, .014, .48], [1795, .033, .42]],
-    snare: [.3, .061, [190, .051, .57], [318, .07, .34], [558, .029, .22]],
-    ride:  [.94, .143, [871, .126, .27], [2013, .171, .19], [3421, .147, .15], [4474, .098, .13], [6269, .24, .11]],
-    hat:   [.14, .023, [4322, .028, .2], [6625, .019, .17], [8437, .034, .12]],
-    shake: [.12, .033],
-    scrape: [.29, .156],
-    clave: [.17, .004, [1355, .026, 1], [2791, .014, .52], [4188, .021, .18]],
-    shell: [.14, .012, [765, .021, .31], [1320, .027, .71], [2481, .026, .76], [3967, .009, .33]],
-    edge:  [.10, .011, [944, .015, .43], [1471, .018, .82], [2778, .014, .67], [3294, .01, .21]],
-    lowBell: [.33, .009, [511, .04, .64], [764, .071, 1], [1431, .031, .27], [2744, .03, .15]],
-    bell:  [.24, .006, [829, .05, .8], [1210, .054, .9], [2488, .038, .26], [3540, .016, .11]],
-    low:   [.38, .009, [147, .086, 1], [243, .072, .41], [371, .036, .31]],
-    open:  [.33, .011, [202, .075, 1], [315, .046, .54], [461, .052, .23], [767, .011, .17]],
-    slap:  [.13, .016, [306, .022, .61], [628, .019, .53], [1103, .025, .32]],
-    mute:  [.089, .009, [249, .014, .61], [418, .012, .51], [903, .009, .32]]
+  // Each pad has its own playing level, velocity layers and round robins.
+  // Cáscara blends wood rim and the metal body of the mambo bell.
+  const pads={
+    kick:['kick',.174],hat:['hat',.162],foot:['pedal',.197],
+    snare:['snare',.223],brush:['taps',.187],rim:['rim',.295],
+    shake:['shaker',.235],clave:['clave',.48],
+    pedal:['kick',.23],caja:['snare',.243],aire:['halfhat1',.145],
+    tap:['tap',.119],mano0:['bongoMuted',.149],mano1:['mute',.243],mano2:['bongoHi',.153],
+    tumba:['tumba',.15],tumbaB:['tumba',.158],hembra:['conga',.156],hembraB:['conga',.14],
+    macho:['timbaleHi',.164],grave:['timbaleLo',.159],
+    guir0:['guiroLong',.132],guir1:['guiroShort',.126],
+    mambo:['mamboMouth',.173],mamboTip:['mamboBody',.239],
+    bongo:['chaChaBell',.151],bongoTip:['mamboBody',.191],
+    high:['bongoHi',.166],low:['bongoLo',.176],rimAccent:['timbaleRim',.18]
   }
-  const sounds = new Map()
-  function drum(name) {
-    if (sounds.has(name)) return sounds.get(name)
-    const [duration, decay, ...modes] = kit[name]
-    const x = new Float32Array(Math.round(duration * rate))
-    for (const params of modes) mode(x, ...params)
-    const strike = { kick: .11, ride: 1.07, snare: 1.12, hat: 1.8, shake: 1, slap: .92 }[name] || .32
-    const rise = rate * (name === 'shake' ? .012 : name === 'kick' ? .002 : .00082)
-    let low = 0, band = 0, seed = 1741 + x.length
-    for (let i = 0; i < x.length; i++) {
-      const t = i / rate
-      if (name === 'kick') x[i] += Math.sin(tau * (54 * t + 1.62 * (1 - Math.exp(-t / .017)))) * Math.exp(-t / .092)
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-      const white = seed * (2 / 4294967296) - 1
-      low += .39 * (white - low)
-      band += .68 * (white - low - band)
-      if (name === 'scrape') {
-        // Changing speed over the ridges of a güiro.
-        const tooth = .5 + .5 * Math.sin(tau * (97 * t - 101 * t * t))
-        band *= (.24 + tooth ** 3) * smooth(t / .023) * smooth((duration - t) / .09)
+  function player(bank,out) {
+    const rr=Object.create(null)
+    function playSample(name,at,level,ratio=1){
+      const x=bank[name]
+      const count=Math.min(out.length-at, Math.floor((x.length-1)/ratio))
+      const v=level*(.988 + .018*Math.sin(.000081*at))
+      if(name.startsWith('shaker')){
+        // A hand changes direction at the eighth. Clear the rattle before the next stroke.
+        for(let i=1;i<Math.min(count,5100);i++)out[at+i]+=x[i+2490]*v*smooth(i/395)*smooth((5100-i)/3400)
+      }else if(ratio===1){
+        for(let i=1;i<count;i++)out[at+i]+=x[i]*v*smooth(i/11)
+      }else{
+        for(let i=1;i<count;i++){
+          const p=i*ratio, j=Math.floor(p)
+          out[at+i]+=(x[j]+(p-j)*(x[j+1]-x[j]))*v*smooth(i/11)
+        }
       }
-      x[i] += strike * band * Math.exp(-t / decay)
-      x[i] *= smooth(i / rise) * smooth((x.length - 1 - i) / 317)
     }
-    sounds.set(name, unitPeak(x))
-    return x
+    return (name,at,gain,strength)=>{
+      const n=rr[name]=(rr[name]||0)+1
+      const variation=1+.004*Math.sin(n*9.371+name.length)
+      if(name.startsWith('paila')){
+        const hard=Number(name.at(-1))<2, layer=1+n%2
+        playSample((hard?'shellHard':'shellSoft')+layer,at,gain*(hard?.35:.375),variation)
+        playSample('mamboBody',at+19,gain*(hard?.158:.171),variation)
+      }else if(name==='ride'){
+        const light=strength<.64, loud=strength>=.97
+        const id=light?(n%3===2?'flatride1':'ride1'):loud?'ride3':n%5===0?'flatride2':'ride2'
+        playSample(id,at,gain*(loud?.227:light?.327:.303),variation)
+      }else if(name==='caja'&&strength>.78&&n%3===1){
+        playSample('rimshot1',at,gain*.202,variation)
+      }else{
+        const [sound,level]=pads[name]
+        const variant=bank[sound] ? '' : name==='clave'?1:1+n%2
+        playSample(sound+variant,at,gain*level,name==='clave'?1:variation)
+      }
+    }
   }
-
   const claves = {
     son32: [0, 1.5, 3, 5, 6], son23: [1, 2, 4, 5.5, 7],
     rumba32: [0, 1.5, 3.5, 5, 6], rumba23: [1, 2, 4, 5.5, 7.5]
   }
-  async function percussion(out, score, beat, groove, clave, pause) {
+  function salsa(play, three, pair, side) {
+    // Cáscara: ten strokes per clave, shoulder and tip of the stick.
+    const shell = three ? [[0, 1], [2, .54], [3, .94], [5, .65], [7, .87]] :
+      [[0, .62], [2, .98], [4, .92], [5, .53], [7, .67]]
+    for (const [eighth, gain] of shell) {
+      const hard = gain > .78
+      const variant = (hard ? 0 : 2) + (eighth + pair + side) % 2
+      play('paila' + variant, eighth / 2, gain * (1 - .026 * ((eighth + pair) % 3)), hard ? 1 : 4)
+    }
+    play('tap', 0, .53)
+    play('mano0', .5, .21)
+    play('mano1', 1, .78, 2)
+    if (three) {
+      play('tumba', 1.5, .72, 3)
+      play('tumbaB', 2, .61)
+    } else {
+      play('mano2', 1.5, .23)
+      play('tap', 2, .44)
+    }
+    play('mano0', 2.5, .19)
+    play('hembra', 3, .77, 4)
+    play('hembraB', 3.5, .64, 7)
+    for (const t of [0, 2]) {
+      play('guir0', t, .51, 1)
+      play('guir1', t + 1, .55, 4)
+      play('guir1', t + 1.5, .42, 2)
+      play('mano2', t, .43, 5)
+      play('tap', t + .5, .24, 7)
+    }
+    play('high', 1, .40)
+    play('low', 3.5, .44, 6)
+    if(pair%4===3 && side) {
+      play('rimAccent', 2.75, .56, 2)
+      play('grave', 3.25, .56, 3)
+    }
+    play(three ? 'grave' : 'macho', 3, .31, 5)
+  }
+
+  function timba(play, three, pressure, cut) {
+    const hit = (name, t, level, delay = 2) => {
+      if (!cut || t < 2) play(name, t, level, delay)
+    }
+    const hand = (name, t, level) => hit(name, t, level, 5)
+    if (pressure) {
+      // Presión: the pedal, bell and snare stop together. Hands answer.
+      for (const t of three ? [0, 1.5, 3.5] : [1, 2, 3.5]) {
+        hit('pedal', t, 1, 0)
+        hit('bongo', t, .89, 3)
+        hit('caja', t, .76, 6)
+      }
+      for (const t of [.5, 1.5, 2.5, 3.5]) hit('hat', t, .69)
+      for (const t of three ? [.75, 2.25, 2.75] : [.25, 1.75, 3]) hand('mano1', t, .66)
+      hand('tumba', three ? 1.5 : 2, .95)
+      hand('hembra', three ? 2 : 2.5, .85)
+      hit('aire', 3.5, .65)
+      return
+    }
+    // Marcha arriba. The two bells land on different sides of the beat.
+    const bells = three ? [[0, 1], [1, .48], [1.5, .93], [2.5, .77], [3, .54], [3.5, .91]] :
+      [[0, .69], [.5, .5], [1, .92], [1.5, .52], [2, .89], [3, .54], [3.5, .78]]
+    for (const [t, gain] of bells) hit(gain > .66 ? 'mambo' : 'mamboTip', t, gain, 1)
+    for (const t of three ? [0, 1.5, 2, 3] : [0, 1, 2, 2.5, 3.5]) {
+      hit(t % 2 ? 'bongoTip' : 'bongo', t, t % 2 ? .57 : .74, 4)
+    }
+    for (const t of three ? [.5, 1.5, 2.75, 3.5] : [0, .75, 2, 3.5]) {
+      hit('pedal', t, t % 1 === .75 ? .72 : .96, 0)
+    }
+    hit('caja', three ? 1 : 1.5, .87, 6)
+    hit('caja', three ? 2.75 : 3, .76, 5)
+    hit('caja', three ? .75 : 2.25, .21, 8)
+    hit('aire', three ? 3.5 : 1.5, .54)
+    hit('hat', 0, .55)
+    hit('hat', 2, .76)
+    hand('tap', 0, .45)
+    hand('mano0', .5, .52)
+    if (three) {
+      hand('tumba', 1.5, .89)
+      hand('mano1', 2, .68)
+      hand('hembra', 2.5, .68)
+      hand('mano2', 3, .43)
+      hand('tumbaB', 3.5, .84)
+    } else {
+      hand('mano2', 1, .93)
+      hand('hembraB', 1.75, .54)
+      hand('mano0', 2.5, .42)
+      hand('tumba', 3, .77)
+      hand('hembra', 3.5, .75)
+    }
+    if (cut) {
+      play('rimAccent', 2, .63, 0)
+      // Abanico closes into a one-beat break in the rhythm section.
+      play('macho', 2, .82, 2)
+      play('tumbaB', 2, .72, 5)
+      play('macho', 2.25, .47, 2)
+      play('grave', 2.5, .88, 2)
+      play('mano1', 2.5, .56, 4)
+      play('caja', 2.75, .72, 2)
+    }
+  }
+
+  async function percussion(out, score, beat, groove, clave, pause, bank, feel,record,pulse) {
     if (groove === 'none') return
+    const playSample=record||player(bank,out)
     const bar = score.barBeats || 4, pickup = score.pickup || 0
     const latin = groove === 'salsa' || groove === 'timba'
     const code = clave ?? (groove === 'timba' ? 'rumba23' : latin ? 'son23' : '')
     const strokes = claves[groove === 'clave' && !code ? 'son23' : code] || []
-    // Anchor the cycle at the first complete bar. Keep clave and cáscara
-    // on the same side even when the first measure is a pickup.
-    for (let b = 0; pickup + bar * b < score.beats; b++) {
-      const start = pickup + bar * b
-      const hit = (name, pos, gain, lag = 0) => {
-        const at = Math.round((start + pos) * beat + lag * rate)
-        if (at >= out.length || pos >= bar) return
-        const x = drum(name), count = Math.min(x.length, out.length - at)
-        for (let i = 0; i < count; i++) out[at + i] += x[i] * gain
-      }
-      const odd = b % 2, onThree = (code.endsWith('32') ? 0 : 1) === odd
-      for (const stroke of strokes) {
-        if (Math.floor(stroke / 4) === odd) hit('clave', (stroke % 4) * bar / 4, groove === 'clave' ? .255 : .10)
+    // Each Latin side has four pulses. Keep the legacy tempo-dependent
+    // phrasing only when reopening a take with no explicit subdivision.
+    const fixed = (latin || groove === 'clave') && (pulse === 'quarter' || pulse === 'eighth')
+    const stride = latin && beat * bar >= rate * 2.4 ? 2 : 1
+    const span = fixed ? (pulse === 'eighth' ? 2 : 4) : bar / stride
+    const volume = { jazz: 1.78, bossa: 1.32, salsa: 1.37, timba: .88, clave: 1.18 }[groove]
+    for (let b = 0; pickup + span * b < score.beats; b++) {
+      const start = pickup + span * b, odd = b % 2, pair = Math.floor(b / 2)
+      const three = (code.endsWith('32') ? 0 : 1) === odd
+      const pressure = groove === 'timba' && pair % 4 === 2
+      const cut = groove === 'timba' && b % 8 === 7
+      const hit = (name, pos, gain, ms = 0) => {
+        const at = Math.max(Math.round(start*beat),Math.round((start+pos)*beat+ms*rate/1000))
+        if(at>=out.length || pos>=span)return
+        playSample(name,at,volume*gain*(pressure && name!=='clave'?1.34:1),gain)
       }
       if (groove === 'jazz') {
         const pulse = /^(6|9|12)\/8$/.test(score.meter) ? 1.5 : 1
+        const skip = pulse===1 && feel>50 ? feel/100 : 2/3
+        // Feather the kick. The ride breathes through the offbeats. Snare
+        // answers move over a four-bar phrase and avoid a constant backbeat.
         for (let j = 0; j * pulse < bar; j++) {
-          hit('ride', pulse * j, j % 2 ? .142 : .112)
-          hit('kick', pulse * j, j % 2 ? .046 : .082)
-          if (j % 2) {
-            hit('hat', pulse * j, .116)
-            hit('ride', pulse * (j + 2 / 3), .087)
+          const back = j % 2
+          hit('ride',pulse*j,back ? (b%4===3&&j===3?.99:.92) : (odd?.78:.82),back?2:0)
+          hit('kick',pulse*j, back?.14:j===0?.31:.235)
+          if (back) {
+            hit('foot',pulse*j,.89,-21)
+            hit('ride',pulse*(j+skip),odd&&j===1?.59:.525,4)
           }
         }
-        hit('snare', pulse * (odd ? 2 + 2 / 3 : 1 + 2 / 3), .082)
+        const answers=[[[skip,.23],[2+skip,.47]],[[1,.21],[3+skip,.52]],[[skip,.33],[1+skip,.47],[3,.18]],[[.0,.30],[1+skip,.46],[2+skip,.39],[3,.51]]]
+        for (const [p,v] of answers[b%4]) hit(v<.4?'brush':'snare',pulse*p,v,9)
       } else if (groove === 'bossa') {
         for (let j = 0; j < bar; j += 2) {
-          hit('kick', j, .134)
-          hit('kick', j + 1.5, .083)
-          hit('hat', j + 1, .08)
+          hit('kick', j, .61)
+          hit('kick', j + 1.5, .37)
+          hit('hat', j + 1, .58, 2)
         }
-        for (let j = 0; j / 2 < bar; j++) hit('shake', j / 2, j % 2 ? .036 : .061)
-        for (const pos of odd ? [1, 2.5] : [0, 1.5, 3]) hit('rim', pos, .131)
+        for (let j = 0; j / 2 < bar; j++) hit('shake', j / 2, [.52, .37, .73, .35][j % 4], 3)
+        for (const pos of odd ? [1, 2.5] : [0, 1.5, 3]) hit('rim', pos, .63, 5)
       } else if (latin) {
-        const play = (name, t, v, lag = .004) => hit(name, t * bar / 4, v, lag)
-        const cut = groove === 'timba' && b % 8 === 7
-        if (groove === 'salsa') {
-          // Two stick articulations on the rim of the paila.
-          for (const [i, t] of (onThree ? [0, 1, 1.5, 2.5, 3.5] : [0, 1, 2, 2.5, 3.5]).entries()) {
-            const accent = onThree ? i % 2 === 0 : i === 1 || i === 2
-            play(accent ? 'shell' : 'edge', t, accent ? .185 : .107, accent ? .001 : .002)
-          }
-          for (const t of [0, 2]) {
-            play('scrape', t, .084, .001)
-            play('shake', t + 1, .082)
-            play('shake', t + 1.5, .061)
-          }
-        } else {
-          // Campanas answer each other over a changing kick and snare.
-          const pressure = b % 8 >= 4
-          for (const t of onThree ? [0, 1.5, 2.5, 3.5] : [0, 1, 2.5, 3]) {
-            if (!cut || t < 2) play('lowBell', t, .126)
-          }
-          for (const t of onThree ? [.5, 1, 2, 3] : [.5, 1.5, 2, 3.5]) {
-            if (!cut || t < 2) play('bell', t, pressure ? .117 : .089)
-          }
-          for (const t of odd ? [0, 1.75, 2.5, 3.75] : [0, .75, 1.5, 3.25]) {
-            if (!cut || t < 2) play('kick', t, t === 0 ? .176 : .129, 0)
-          }
-          play('snare', pressure ? 1.25 : 1, .133)
-          if (!cut) play('snare', odd ? 3 : 2.75, .11)
-          if (pressure && !cut) {
-            play('rim', 2.25, .084)
-            play('snare', 3.5, .082)
-          }
+        const play = (name, pos, level, ms = 6) => hit(name, pos * span / 4, level, ms)
+        if (groove === 'salsa') salsa(play, three, pair, odd)
+        else timba(play, three, pressure, cut)
+        if (cut&&!record) {
+          const end = Math.min(out.length, Math.round((start + span) * beat))
+          const stop = Math.round((start + span * .75) * beat)
+          const fade = Math.min(800, Math.round(span * beat / 24))
+          for (let k = stop - fade; k < end; k++) out[k] *= smooth((stop - k) / fade)
         }
-        play('mute', 0, .075)
-        play('mute', .5, .036)
-        play('slap', 1, .139)
-        play(onThree ? 'low' : 'mute', 1.5, .103)
-        if (!cut) {
-          play(onThree ? 'low' : 'mute', 2, onThree ? .112 : .06)
-          play('mute', 2.5, .037)
-          play('open', 3, .153)
-          play('open', 3.5, .123, .006)
-        } else play('low', 2, .163)
       }
-      if (b % 16 === 15) await pause()
+      // The clave stays on the grid even during a gear change or a break.
+      for (const stroke of strokes) {
+        if (Math.floor(stroke / 4) === odd) {
+          hit('clave', stroke % 4 * span / 4, groove === 'clave' ? .91 : latin ? .86 : .44)
+        }
+      }
+      if (b % 8 === 7) await pause()
     }
   }
 
+  // Reduce rare coincident kick/bell peaks without turning down the entire
+  // arrangement. Unshifted lookahead, 4 ms attack, 47 ms recovery. Each
+  // block's two boundary gains are bounded by its own unscaled peak.
+  async function levelKit(out, pause, channels=[out]) {
+    const block = 64, n = Math.ceil(out.length / block)
+    const gain = new Float32Array(n + 1).fill(1)
+    for (let k = 0; k < n; k++) {
+      let peak = .283
+      for (let i = k * block, end = Math.min(out.length, i + block); i < end; i++) {
+        peak = Math.max(peak, Math.abs(out[i]))
+      }
+      const v = .283 / peak
+      gain[k] = Math.min(gain[k], v)
+      gain[k + 1] = v
+      if (k % 4096 === 0) await pause()
+    }
+    const attack = Math.exp(-block / (rate * .004)), release = Math.exp(-block / (rate * .047))
+    for (let k = n - 1; k >= 0; k--) gain[k] = Math.min(gain[k], 1 - (1 - gain[k + 1]) * attack)
+    for (let k = 0; k < n; k++) {
+      gain[k + 1] = Math.min(gain[k + 1], 1 - (1 - gain[k]) * release)
+      if (k % 4096 === 0) await pause()
+      if (gain[k] === 1 && gain[k + 1] === 1) continue
+      const delta = (gain[k + 1] - gain[k]) / block
+      for(const data of channels)for (let j = 0, i = k * block; j < block && i + j < out.length; j++) {
+        data[i + j] *= gain[k] + delta * j
+      }
+    }
+  }
+
+  // Only allocate individual layers on explicit transfer, after checking
+  // session capacity. Use the same linked limiter as the live drum bus.
+  async function salsaLayers(score,opts,length,fetchAudio){
+    const parts={}, sum=new Float32Array(length)
+    let next=Date.now()+16
+    async function pause(){
+      if(opts.signal?.aborted)throw new DOMException('Render cancelado','AbortError')
+      if(Date.now()>=next){
+        await new Promise(resolve=>setTimeout(resolve,0))
+        next=Date.now()+16
+      }
+    }
+    await root.EizySalsa.fill(sum,score,rate*60/opts.bpm,opts.salsa,pause,fetchAudio,parts,opts.pulse)
+    const channels=Object.values(parts)
+    await levelKit(sum,pause,channels)
+    const fade=Math.min(length,Math.round(rate*.009))
+    for(const x of channels)for(let i=0;i<fade;i++)x[length-1-i]*=smooth(i/fade)
+    return parts
+  }
+
+  // MIDI and audio use the same percussion pattern and microtiming.
+  async function drumNotes(score,options={},swing){
+    if(options.groove==='salsa'&&options.salsa)return root.EizySalsa.midi(score,options.salsa,options.pulse)
+    const keys={kick:36,pedal:36,hat:42,foot:44,ride:51,brush:38,snare:38,caja:40,aire:46,rim:37,
+      shake:70,clave:75,tap:62,mano0:60,mano1:62,mano2:61,tumba:64,tumbaB:64,hembra:63,
+      hembraB:63,macho:65,grave:66,guir0:74,guir1:73,mambo:56,mamboTip:56,bongo:56,bongoTip:56,
+      high:60,low:61,rimAccent:37}
+    const notes=[],beat=rate*60/(options.bpm??score.bpm??100)
+    await percussion({length:Math.round(score.beats*beat)},score,beat,options.groove||'none',options.clave,
+      async()=>{},null,swing,(name,start,level,gain)=>{
+        const midi=keys[name]??(name.startsWith('paila')?65:37)
+        notes.push({at:start/beat,dur:.075,midi,velocity:gain})
+      },options.pulse)
+    return notes
+  }
+  // Flatten ties before swing. One common clock preserves simultaneous
+  // attacks in the two written parts, including opposite-hand tuplets.
+  function hands(score,take={},options={}){
+    const two=!!(take.source||take.keepLower)&&!!score.lower?.length
+    const lead=score.written?.length?reading.attacks(score.written):(score.notes||[])
+    const low=two?reading.attacks(score.lower):[]
+    const rows=phrase({...score,notes:lead.concat(low)},options.swing)
+    const voiced=(staff,events,offset)=>{
+      if(!staff?.length||!events.length)return events
+      const played=signs.perform(staff,events,score.key)
+      if(played===events)return rows.slice(offset,offset+events.length)
+      // Apply the shared swing boundary to each decorated attack in its
+      // original slot. A trill must not cancel swing in the other hand.
+      if(!options.swing||Number(options.swing)===50)return played
+      const grid=new Map()
+      events.forEach((n,i)=>{grid.set(n.at,rows[i+offset].at);grid.set(n.at+n.dur,rows[i+offset].at+rows[i+offset].dur)})
+      const points=[...grid.keys()].sort((a,b)=>a-b)
+      const move=t=>{
+        let lo=0,hi=points.length-1
+        if(t<=points[lo])return grid.get(points[lo])
+        if(t>=points[hi])return grid.get(points[hi])
+        while(hi-lo>1){const m=(lo+hi)>>1;if(points[m]<=t)lo=m;else hi=m}
+        const a=points[lo],b=points[hi]
+        return grid.get(a)+(t-a)*(grid.get(b)-grid.get(a))/(b-a)
+      }
+      return played.map(n=>({...n,at:move(n.at),dur:move(n.at+n.dur)-move(n.at)}))
+    }
+    return {lead:score.written?.length?voiced(score.written,lead,0):rows.slice(0,lead.length),lower:voiced(score.lower,low,lead.length)}
+  }
+  // A missing lane means sustained chords, an empty lane means silence.
+  // Share the played grid with the MIDI writer, including bass gate lengths.
+  function accompaniment(score,take){
+    const chords=take.chords||[]
+    const swing=rows=>phrase({...score,notes:rows},take.swing)
+    return {
+      piano:take.source&&!take.addPiano?[]:take.piano?swing(take.piano):chords,
+      bassLine:(take.source&&!take.addBass)||take.keepLower?[]:take.bassLine?swing(take.bassLine):chords
+    }
+  }
   async function render(score, arrangement, options = {}) {
     const bpm = Number(options.bpm ?? score.bpm ?? 100), seconds = score.beats * 60 / bpm
     const tuning = Number(options.tuning ?? 432), up = Number(options.octave ?? 0)
-    const { instrument = 'piano', groove = 'none', clave, signal } = options
+    const { instrument = 'piano', lowerInstrument='piano', groove = 'none', clave, signal } = options
     const bar = score.barBeats ?? 4, pickup = score.pickup ?? 0
     if (![bar, pickup, score.beats].every(Number.isFinite) ||
         !(bpm >= 24 && bpm <= 400) || !(seconds * rate >= 2 && seconds <= 300) ||
@@ -272,7 +448,7 @@
       throw Error('Selecciona un fragmento de hasta cinco minutos y revisa el tempo y el compás.')
     }
     if (![432, 440, 444].includes(tuning) || ![0, 1].includes(up) ||
-        !['piano', 'sax'].includes(instrument) || !['none', 'jazz', 'bossa', 'timba', 'salsa', 'clave'].includes(groove) ||
+        !['piano', 'sax','bass'].includes(instrument)||!['piano','sax','bass'].includes(lowerInstrument) || !['none', 'jazz', 'bossa', 'timba', 'salsa', 'clave'].includes(groove) ||
         (clave != null && clave !== '' && (typeof clave !== 'string' || !Object.hasOwn(claves, clave)))) {
       throw Error('Revisa los ajustes de sonido de Harmony.')
     }
@@ -282,34 +458,41 @@
     check()
     const beat = rate * 60 / bpm, length = Math.round(seconds * rate)
     const stem = () => new Float32Array(length)
-    const lead = stem(), piano = stem(), bass = stem(), drums = stem()
-    const cache = new Map(), reeds = new Map(), notes = phrase(score, options.swing)
-    const chords = arrangement.chords || []
+    const {lead:notes,lower:low}=hands(score,arrangement,options)
+    // During a live pulse switch the lead and written lower hand are
+    // immutable. Reuse them without applying gain or the end fade twice.
+    const keep=options.writtenStems
+    const reuse=keep?.lead?.length===length&&(!low.length||keep?.lower?.length===length)
+    const lead=reuse?keep.lead:stem(),piano=arrangement.source&&!arrangement.addPiano?null:stem(),bass=(arrangement.source&&!arrangement.addBass)||arrangement.keepLower?null:stem()
+    const lower=low.length?(reuse?keep.lower:stem()):null,drums=stem()
+    const bank=await instruments.load()
+    check()
+    const reeds = new Map()
+    const samples=root.EizyBank||(typeof require==='function'&&require('./harmony-bank.js'))
+    const players={}
+    for(const id of ['sax','piano','bass']){
+      const local=options.localBanks?.[id]
+      if(local)players[id]=samples.player(local)
+    }
+    const played = accompaniment(score,arrangement)
     const toSample = t => Math.round(clamp(t, 0, score.beats) * beat)
-    function note(out, midi, at, dur, volume) {
+    function note(out, midi, at, dur, volume, gate=1, soft=false, delay=0, velocity=1) {
       if (!Number.isFinite(midi) || !Number.isFinite(at) || !Number.isFinite(dur) || !(dur > 0)) return
-      const start = toSample(at), count = toSample(at + dur) - start
+      const start = toSample(at)+delay, count = toSample(at + dur) - start
       if (count < 2) return
       const f = tuning * 2 ** ((midi - 69) / 12 + up)
       if (f < 8 || f >= rate * .45) return
-      if (out === lead && instrument === 'sax') {
+      const timbre=out===lead?instrument:out===lower?lowerInstrument:out===bass?'bass':'piano'
+      const region=players[timbre]?.(midi+12*up,velocity)
+      if(region){
+        samples.strike(region,out,midi+12*up,tuning,start,count,gate,volume)
+        return
+      }
+      if (timbre === 'sax') {
         if (!reeds.has(f)) reeds.set(f, [reed(f, false), reed(f, true)])
-        return playReed(out, start, count, f, volume, reeds.get(f), pause)
+        return playReed(out, start, Math.max(2,Math.round(count*gate)), f, volume, reeds.get(f), pause)
       }
-      const key = (out === bass ? 'b' : 'p') + midi
-      // The key damper shortens a note, but doesn't hard-cut the vibration.
-      const release = Math.round(rate * (out === bass ? .057 : .093))
-      const samples = Math.min(count + release, rate * 5, length - start)
-      let x = cache.get(key)
-      if (!x || x.length < samples) {
-        x = strings(f, out === bass, Math.ceil(samples / 8192) * 8192)
-        if (cache.size >= 24) cache.delete(cache.keys().next().value)
-        cache.set(key, x)
-      }
-      const fade = Math.max(1, Math.min(release, samples - 1, Math.max(samples - count, rate * .009)))
-      for (let i = 0; i < samples; i++) {
-        out[start + i] += x[i] * volume * smooth((samples - 1 - i) / fade)
-      }
+      keyStroke(out,bank,midi+12*up,timbre==='bass',soft,tuning,start,count,volume,gate)
     }
     // Yield between batches on the main thread and respect changes of take.
     let next = Date.now() + 16
@@ -320,23 +503,44 @@
       check()
       next = Date.now() + 16
     }
-    for (const n of notes) {
-      await note(lead, n.midi, n.at, n.dur, instrument === 'sax' ? .128 : .28)
+    if(!reuse)for(const [rows,out,timbre] of [[notes,lead,instrument],[low,lower,lowerInstrument]]){
+      let count=1
+      for(let i=0;i<rows.length;i++){
+        const n=rows[i]
+        if(!i||rows[i-1].at!==n.at){
+          count=1
+          while(rows[i+count]?.at===n.at)count++
+        }
+        const level=timbre==='sax'?.128:timbre==='bass'?.25:.445
+        await note(out,n.midi,n.at,n.dur,level*(n.velocity??1)/Math.sqrt(count),n.gate??1,false,0,n.velocity??1)
+        await pause()
+      }
+    }
+    for (const c of played.bassLine) {
+      note(bass,c.bass,c.at,c.dur,.235*(c.velocity??1),c.gate??.90,false,0,c.velocity??1)
       await pause()
     }
-    for (const c of chords) {
-      note(bass, c.bass, c.at, c.dur, .228)
+    for (const c of played.piano) {
       const hand = c.voicing || []
-      const level = .212 / Math.sqrt(Math.max(1, hand.length))
-      for (const pitch of hand) note(piano, pitch, c.at, c.dur, level)
+      // The softer piano samples are quieter. Preserve the body of the
+      // chord without returning to the brighter attack layer.
+      const level=(c.softChord?.51:.40) * (c.velocity??1)/Math.sqrt(Math.max(1,hand.length))
+      for (let k=0;k<hand.length;k++) {
+        const delay=arrangement.piano&&!c.writtenHit?Math.min(k*(c.softChord?190:39),Math.floor(c.dur*beat*.09)):0
+        note(piano,hand[k],c.at,c.dur,level*(c.softChord?(k===0?.82:k===hand.length-1?.97:.91):k===hand.length-1?1.03:.95),c.gate??1,
+          (c.velocity??1)<.88,delay,c.velocity??1)
+      }
       await pause()
     }
     check()
-    await percussion(drums, score, beat, groove, clave, pause)
-    // One gain per stem keeps the level stable between rests and guarantees
+    if(groove==='salsa'&&options.salsa)await root.EizySalsa.fill(drums,score,beat,options.salsa,pause,undefined,null,options.pulse)
+    else await percussion(drums,score,beat,groove,clave,pause,bank,arrangement.swing,null,options.pulse)
+    if (groove !== 'none') await levelKit(drums, pause)
+    // Per-stem ceilings keep the level stable between rests and guarantee
     // headroom even with all four faders at unity and centered.
     const block = 262144
-    for (const [x, ceiling] of [[lead, .248], [piano, .217], [bass, .195], [drums, .285]]) {
+    for (const [x, ceiling] of [[lead, .248], [piano, .217], [bass, .195], [drums, .285], [lower,.210]]) {
+      if(!x||reuse&&(x===lead||x===lower))continue
       check()
       let peak = 0
       for (let start = 0; start < x.length; start += block) {
@@ -356,9 +560,9 @@
       for (let i = 0; i < fade; i++) x[x.length - 1 - i] *= smooth(i / fade)
       await pause()
     }
-    return { lead, piano, bass, drums }
+    return {lead,piano,bass,drums,...(lower?{lower}:{})}
   }
 
-  root.EizyHarmonyAudio = { render, phrase }
+  root.EizyHarmonyAudio = { render, phrase, hands, drumNotes, accompaniment, levelKit, salsaLayers }
   if (typeof module !== 'undefined') module.exports = root.EizyHarmonyAudio
 })(globalThis)
