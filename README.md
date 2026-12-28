@@ -17,7 +17,7 @@ Si no tienes Python, el lanzador de Windows abre la edición estática. También
 
 ### EIZY Harmony
 
-Abre **Harmony** junto a **Multipista** para comparar siete rearmonizaciones de un archivo MusicXML, MXL o MIDI. También puedes arrastrar una imagen de una melodía impresa, revisar la lectura y guardar el arreglo en tu biblioteca. Revisa las voces en el pentagrama, prueba un acompañamiento y lleva cada instrumento a su propia pista. [Cómo usar EIZY Harmony](docs/studio.md#eizy-harmony).
+Abre **Harmony** junto a **Multipista** para comparar siete rearmonizaciones de un archivo MusicXML, MXL o MIDI. También puedes arrastrar una imagen de una melodía impresa, revisar la lectura y guardar el arreglo en tu biblioteca. Compara comping de jazz, acordes sostenidos, voicings sin fundamental y Drop 2 sobre un bajo caminante. Con **Estudiar acorde** puedes escuchar el enlace, seguir las voces y leer los grados de cada nota. Exporta las tres partes en MusicXML o lleva los instrumentos y la percusión acústica a sus propias pistas. Consulta los [créditos de las muestras](studio/AUDIO-CREDITS.txt). [Cómo usar EIZY Harmony](docs/studio.md#eizy-harmony).
 
 ### Un ejemplo de ensayo
 

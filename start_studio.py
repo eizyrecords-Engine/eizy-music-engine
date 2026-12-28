@@ -16,6 +16,9 @@ from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parent
 ASSETS = {
+    "harmony-comping.js": "text/javascript; charset=utf-8",
+    "harmony-instruments.js": "text/javascript; charset=utf-8",
+    "AUDIO-CREDITS.txt": "text/plain; charset=utf-8",
     "harmony-library.js": "text/javascript; charset=utf-8",
     "harmony-model.js": "text/javascript; charset=utf-8",
     "harmony-scan.js": "text/javascript; charset=utf-8",
