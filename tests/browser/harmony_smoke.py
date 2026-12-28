@@ -1,4 +1,5 @@
 """End-to-end EIZY Harmony smoke test using only an elementary scale study."""
+import io
 import os
 import re
 import tempfile
@@ -60,6 +61,26 @@ def scan_pdf(browser, url):
     expect(find("#h-groove")).to_have_value("none")
     expect(find("#h-message")).to_contain_text("16 ataques")
     expect(find("#h-cells button")).to_have_text(["Cmaj7", "G7"] * 2)
+
+    # Local banks must also be available right after scanning, before
+    # enabling a generated accompaniment or switching to the arrangement.
+    wave_bytes, archive = io.BytesIO(), io.BytesIO()
+    with wave.open(wave_bytes, "wb") as wav:
+        wav.setparams((1, 2, 44100, 0, "NONE", "not compressed"))
+        wav.writeframes(bytes(8820))
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        z.writestr("Prueba.sfz", "<region> key=60 sample=wav/C4.wav")
+        z.writestr("wav/C4.wav", wave_bytes.getvalue())
+    find("#h-profile").click()
+    with page.expect_file_chooser() as picker:
+        page.get_by_role("button", name="Cargar ZIP · Saxo alto").click()
+    picker.value.set_files({"name": "Prueba.zip", "mimeType": "application/zip", "buffer": archive.getvalue()})
+    expect(find("#h-bank-list")).to_contain_text("Prueba · 1 WAV")
+    page.get_by_role("button", name="Probar · Saxo alto").click()
+    page.get_by_role("button", name="Quitar · Saxo alto").click()
+    expect(find("#h-bank-message")).to_contain_text("restaurado")
+    find("#h-personal button[aria-label='Cerrar']").click()
+    expect(find("#h-a")).to_have_attribute("aria-pressed", "true")
 
     def backing(voices, bass):
         expect(find("#h-a")).to_have_attribute("aria-pressed", "true")

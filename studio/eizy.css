@@ -418,3 +418,6 @@ dialog .panel-title h2{font-size:1.1rem}
 .h-repo a{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 14px;border-radius:12px;background:#ffffff0c;color:#ffd8e7;text-decoration:none;font-size:.9rem;font-weight:700}
 .h-repo a:first-child{background:#922e53;color:white}
 .h-repo a:hover,.h-repo a:focus-visible{background:#b74270;color:white}
+#harmony .h-mixer .panel-title{gap:6px;padding:0 10px}
+#h-profile{padding:0 9px;min-height:34px;font-size:.86rem;color:#ffccda;background:#ad355429;border-radius:10px;white-space:nowrap}
+#h-profile:enabled:hover{background:#aa35545c}
