@@ -31,7 +31,7 @@ export function sanitize(input) {
     notes:events(s.notes,true),chords:events(s.chords,false),parts:[],warnings:[]}
   const values=input.settings||{}
   const settings={}
-  for (const k of ['groove','instrument','tune','swing','clave'])settings[k]=clean(values[k],16)
+  for (const k of ['groove','instrument','tune','swing','clave','comp','hand','bassMode'])settings[k]=clean(values[k],16)
   settings.octave=values.octave===1&&score.notes.every(n=>n.midi<=115)?1:0
   settings.method=Number.isInteger(values.method)&&range(values.method,0,6)?values.method:0
   if(Array.isArray(values.hands)&&values.hands.length<=16384&&
