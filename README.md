@@ -15,6 +15,10 @@ Un estudio multipista para abrir grabaciones propias, practicar con una base, re
 
 Si no tienes Python, el lanzador de Windows abre la edición estática. También puedes abrir [studio/index.html](studio/index.html) desde la carpeta extraída y elegir [demo.mp3](studio/demo.mp3) manualmente. Para grabación y procesamiento en segundo plano, usa el servidor local.
 
+### EIZY Harmony
+
+Abre **Harmony** junto a **Multipista** para comparar siete rearmonizaciones de una partitura MusicXML, MXL o MIDI. Revisa las voces en el pentagrama, prueba un acompañamiento y lleva cada instrumento a su propia pista. [Cómo usar EIZY Harmony](docs/studio.md#eizy-harmony).
+
 ### Un ejemplo de ensayo
 
 Si el analizador marca 82 BPM y cuentas la pieza a 164, pulsa **×2**. El piano, el bajo y la batería mantienen su posición. Para ensayar más despacio, selecciona una pista, ajusta **Velocidad** y pulsa **Aplicar cambios**. La afinación se controla por separado.
@@ -51,4 +55,4 @@ See [contributing](CONTRIBUTING.md) for JavaScript, browser and server tests, [r
 
 ## Créditos
 
-EIZY Records · 144 Studio. Código y documentación bajo [MIT](LICENSE). La única toma de ejemplo, `studio/demo.mp3`, se creó con Sound para esta demostración. Los modelos externos conservan sus propias licencias. Este repositorio se distribuye sin grabaciones privadas, claves ni un catálogo comercial.
+EIZY Records · 144 Studio. Código y documentación bajo [MIT](LICENSE). La única toma de ejemplo, `studio/demo.mp3`, se creó con Sound para esta demostración. Bravura se distribuye con su [licencia SIL OFL](studio/Bravura-LICENSE.txt). Los modelos externos conservan sus propias licencias. Este repositorio se distribuye sin grabaciones privadas, claves ni un catálogo comercial.

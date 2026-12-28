@@ -9,11 +9,21 @@
   <link rel="icon" href="mark.svg">
   <script defer src="dsp.js"></script>
   <script defer src="formats.js"></script>
+  <link rel="stylesheet" href="harmony.css">
+  <script defer src="harmony-import.js"></script>
+  <script defer src="harmony-engine.js"></script>
+  <script defer src="harmony-audio.js"></script>
+  <script defer src="harmony-score.js"></script>
+  <script defer src="harmony.js"></script>
   <script defer src="studio.js"></script>
 </head>
 <body>
   <header>
     <div class="brand"><img src="mark.svg" alt="">EIZY <b>STUDIO</b></div>
+    <div class="workspaces" role="group" aria-label="Área de trabajo">
+      <button id="mixTab" data-icon="wave" aria-pressed="true">Multipista</button>
+      <button id="harmonyTab" data-icon="piano" aria-pressed="false">Harmony</button>
+    </div>
     <div class="grow"></div>
     <span class="local"><i></i>Sesión local</span>
     <button id="open" data-icon="open" title="Abrir sesión .eizy">Abrir</button>
@@ -21,6 +31,7 @@
     <button id="help" class="square" data-icon="help" aria-label="Guía y atajos" title="Guía y atajos"></button>
   </header>
   <main>
+    <div id="mixWorkspace">
     <div class="session">
       <label class="session-title"><input id="title" aria-label="Nombre de sesión" value="Sesión sin título" maxlength="56" spellcheck="false"><span data-icon="edit"></span></label>
       <div class="grow"></div>
@@ -113,6 +124,7 @@
           <div class="row wrap">
             <select id="mode" aria-label="Método de transcripción"><option value="mono">Una melodía · navegador</option><option value="basic">Polifonía · Basic Pitch</option></select>
             <button class="outline" data-needs="track" id="transcribe">Transcribir pista</button>
+            <button id="toHarmony" class="ghost" data-icon="piano">Abrir en Harmony</button>
             <button id="midi" data-icon="download">MIDI</button><button id="xml" data-icon="download">MusicXML</button>
           </div>
           <p id="noteHint"></p>
@@ -144,10 +156,100 @@
       </section>
     </div>
     <footer><span id="status" role="status">Listo para crear.</span><div class="grow"></div><span id="format">EIZY RECORDS · 144 STUDIO</span></footer>
+    </div>
+    <section id="harmony" hidden aria-label="Sesión de EIZY Harmony">
+      <div class="h-head">
+        <div class="h-identity"><small>EIZY <b>HARMONY</b></small><h1 id="h-title"></h1></div>
+        <select id="h-part" aria-label="Parte de melodía" hidden></select>
+        <div class="h-actions">
+          <button id="h-load" class="outline" data-icon="open" title="MusicXML, MXL o MIDI">Abrir partitura</button>
+          <button id="h-out" class="outline" data-icon="download" title="Descargar el arreglo en MusicXML">MusicXML</button>
+          <button id="h-send" class="primary" data-icon="layers">A multipista</button>
+        </div>
+        <input type="file" id="h-file" accept=".musicxml,.xml,.mxl,.mid,.midi" hidden>
+      </div>
+      <div class="h-controls panel" role="group" aria-label="Transporte de Harmony">
+        <div class="row">
+          <button id="h-home" class="square" data-icon="home" aria-label="Volver al inicio"></button>
+          <button id="h-play" class="square" data-icon="play" aria-label="Reproducir"></button>
+          <button id="h-loop" class="square" data-icon="loop" aria-label="Repetir" aria-pressed="false"></button>
+        </div>
+        <div class="h-time"><strong id="h-position"></strong><span id="h-time"></span></div>
+        <label class="h-tempo"><input id="h-bpm" type="number" min="30" max="200" step="1" value="100" aria-label="Tempo en BPM"><small>BPM</small></label>
+        <span id="h-meter"></span><span id="h-key"></span>
+        <div class="grow"></div>
+        <div class="row h-prefs">
+          <select id="h-swing" aria-label="Fraseo de la melodía"><option value="50">Recto</option><option value="60">Swing suave</option><option value="67">Swing</option></select>
+          <select id="h-tune" aria-label="Afinación"><option>432 Hz</option><option>440 Hz</option><option>444 Hz</option></select>
+          <button id="h-oct" class="outline" aria-pressed="false" title="Subir una octava a todo el arreglo" aria-label="Subir una octava a todo el arreglo">+1 oct</button>
+        </div>
+      </div>
+      <div class="h-grid">
+        <aside class="panel h-bank">
+          <div class="panel-title"><span data-icon="layers"></span> Rearmonizaciones</div>
+          <div id="h-styles"></div>
+          <select id="h-mobile-style" aria-label="Rearmonización"></select>
+          <div class="h-description"><small id="h-method"></small><p id="h-about"></p></div>
+        </aside>
+        <div class="h-console panel">
+          <div class="panel-title"><span data-icon="piano"></span> Partitura<div class="grow"></div>
+            <div class="h-ab" role="group" aria-label="Comparar">
+              <button id="h-a" aria-pressed="false">A · Base</button>
+              <button id="h-b" aria-pressed="true">B · Arreglo</button>
+            </div>
+          </div>
+          <div class="h-sheet">
+            <div id="h-clefs"></div>
+            <div id="h-view" tabindex="0" aria-label="Partitura desplazable. Pulsa para mover el cursor">
+              <div id="h-scroll"><div id="h-cells"></div><div id="h-staff"></div><div id="h-pointer"></div></div>
+            </div>
+          </div>
+          <div class="h-legend"><span>Melodía</span><span>Voicings</span><span>Bajo</span>
+            <div class="grow"></div><button id="h-edit" data-icon="edit" title="Corregir el cifrado de partida">Editar base</button>
+          </div>
+          <div class="h-readout">
+            <div class="h-chord"><small id="h-current"></small><strong id="h-symbol"></strong><div id="h-voices"></div></div>
+            <div id="h-keys" aria-label="Teclado del arreglo"></div>
+          </div>
+        </div>
+        <aside class="panel h-mixer">
+          <div class="panel-title"><span data-icon="sliders"></span> Mezcla<div class="grow"></div><button id="h-reset" data-icon="reset" class="square" aria-label="Restaurar niveles y solos"></button></div>
+          <div id="h-channels"></div>
+          <div class="h-rhythm">
+            <label>Base<select id="h-groove">
+              <option value="jazz">Jazz</option><option value="bossa">Bossa nova</option>
+              <option value="timba">Timba</option><option value="salsa">Salsa</option>
+              <option value="clave">Solo clave</option><option value="none">Sin percusión</option>
+            </select></label>
+            <label>Clave<select id="h-clave"><option value="">Sin clave</option>
+              <option value="son23">Son 2–3</option><option value="son32">Son 3–2</option>
+              <option value="rumba23">Rumba 2–3</option><option value="rumba32">Rumba 3–2</option>
+            </select></label>
+          </div>
+        </aside>
+      </div>
+      <footer>
+        <span id="h-message" role="status"></span><div class="grow"></div>
+        <details id="h-warnings" hidden><summary id="h-summary"></summary><ul id="h-list"></ul></details>
+      </footer>
+      <dialog id="h-dialog">
+        <form id="h-form">
+          <div class="panel-title">Editar el cifrado base<div class="grow"></div><button type="button" class="square" id="h-close" aria-label="Cerrar" data-icon="x"></button></div>
+          <div class="inside">
+            <p>El cambio se aplicará a las siete versiones. Usa cifrado americano, por ejemplo Dm7, G7 o Cmaj7/E.</p>
+            <div class="row"><input id="h-name" aria-label="Acorde base" maxlength="36" required autocomplete="off"><button class="primary" data-icon="check">Aplicar</button></div>
+            <button type="button" id="h-restore" data-icon="reset">Restaurar todos los acordes iniciales</button>
+          </div>
+        </form>
+      </dialog>
+    </section>
   </main>
   <dialog id="guide">
     <div class="panel-title">Guía de EIZY Studio<div class="grow"></div><button id="close" class="square" data-icon="x" aria-label="Cerrar"></button></div>
     <div class="inside">
+      <h3>EIZY Harmony</h3>
+      <p>Abre una partitura MusicXML, MXL o MIDI, o envía una transcripción desde Multipista. Elige la parte que lleva la melodía. Si faltan acordes, revisa el cifrado estimado con «Editar base».</p>
+      <p>Alterna A y B para comparar en el mismo punto. Pulsa un acorde para oír desde ahí. Usa M para silenciar o S para aislar. MusicXML conserva las notas del arreglo. «A multipista» añade el audio al inicio de la sesión y permite guardar la mezcla en .eizy.</p>
       <h3>Tu primera mezcla</h3>
       <p>Elige «Probar demo» o arrastra tus archivos. Usa Espacio para reproducir y pulsa sobre una onda para moverte. M silencia y S deja una pista en solo. Ajusta volumen, panorama e inicio por pista.</p>
       <p>Con audífonos puestos, pulsa el círculo rojo para grabar una toma sobre las pistas activas. Vuelve a pulsarlo para terminar. Ajusta el inicio si el micrófono introduce latencia.</p>

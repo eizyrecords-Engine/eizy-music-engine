@@ -17,6 +17,14 @@ from urllib.parse import parse_qs, urlsplit
 ROOT = Path(__file__).resolve().parent
 ASSETS = {
     "index.html": "text/html; charset=utf-8",
+    "harmony.js": "text/javascript; charset=utf-8",
+    "harmony-audio.js": "text/javascript; charset=utf-8",
+    "harmony-engine.js": "text/javascript; charset=utf-8",
+    "harmony-import.js": "text/javascript; charset=utf-8",
+    "harmony-score.js": "text/javascript; charset=utf-8",
+    "bravura.woff2": "font/woff2",
+    "Bravura-LICENSE.txt": "text/plain; charset=utf-8",
+    "harmony.css": "text/css; charset=utf-8",
     "studio.js": "text/javascript; charset=utf-8",
     "dsp.js": "text/javascript; charset=utf-8",
     "formats.js": "text/javascript; charset=utf-8",

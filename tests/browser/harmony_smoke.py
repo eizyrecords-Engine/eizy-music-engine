@@ -1,0 +1,134 @@
+"""End-to-end EIZY Harmony smoke test using only an elementary scale study."""
+import os
+import re
+import tempfile
+import wave
+import xml.etree.ElementTree as ET
+import zipfile
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+from studio_smoke import local_app
+
+
+def smoke(browser, url, dest):
+    page = browser.new_page(viewport={"width": 1440, "height": 940})
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.set_default_timeout(8000)
+    page.goto(url)
+    find = page.locator
+
+    def save(button, name):
+        with page.expect_download() as event:
+            find(button).click()
+        target = dest / name
+        event.value.save_as(target)
+        return target
+
+    find("#harmonyTab").click()
+    expect(find("#mixWorkspace")).to_be_hidden()
+    expect(find("#h-staff svg")).to_have_count(4)
+    expect(find("#h-styles button")).to_have_count(7)
+    page.screenshot(path="studio-harmony.png", full_page=True)
+    find("#h-a").click()
+    original = save("#h-out", "study.musicxml")
+    xml = ET.parse(original)
+    assert len(xml.findall("part")) == 3
+    assert len(xml.findall("part[1]/measure/harmony")) == 4
+    for part in xml.findall("part"):
+        for bar in part.findall("measure"):
+            assert sum(int(n.findtext("duration")) for n in bar.findall("note")
+                       if n.find("chord") is None) == 1920
+    versions = set()
+    for i in range(7):
+        find(f"#h-style-{i}").click()
+        expect(find("#h-b")).to_have_attribute("aria-pressed", "true")
+        result = ET.parse(save("#h-out", f"take{i}.musicxml"))
+        assert ET.tostring(result.find("part[1]/measure/note")) == ET.tostring(xml.find("part[1]/measure/note"))
+        versions.add(ET.tostring(result.find("part[2]")) + ET.tostring(result.find("part[3]")))
+    assert len(versions) == 7
+    # Round trip via a compressed partwise score. Choose another part and return.
+    mxl = dest / "study.mxl"
+    with zipfile.ZipFile(mxl, "w", zipfile.ZIP_DEFLATED) as f:
+        f.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="score.xml"/></rootfiles></container>')
+        f.write(original, "score.xml")
+    find("#h-file").set_input_files(mxl)
+    expect(find("#h-part option")).to_have_count(3)
+    find("#h-part").select_option("2")
+    expect(find("#h-message")).to_contain_text("4 notas")
+    find("#h-part").select_option("0")
+    expect(find("#h-message")).to_contain_text("17 notas")
+    find("#h-a").click()
+    find("#h-cells button").nth(1).click()
+    expect(find("#h-position")).to_have_text("002.01")
+    find("#h-edit").click()
+    find("#h-name").fill("Emaj7")
+    find("#h-form .primary").click()
+    expect(find("#h-symbol")).to_have_text("Emaj7")
+    find("#h-b").click()
+    expect(find("#h-current")).to_have_text("A · Emaj7")
+    find("#h-instrument").select_option("sax")
+    find("#h-groove").select_option("timba")
+    find("#h-clave").select_option("rumba23")
+    find("#h-swing").select_option("67")
+    find("#h-bpm").fill("200")
+    find("#h-oct").click()
+    find("#h-play").click()
+    expect(find("#h-position")).not_to_have_text("002.01")
+    find("#h-a").click()
+    expect(find("#h-play")).to_have_attribute("aria-label", "Pausar")
+    expect(find("#h-position")).not_to_have_text("001.01")
+    find("#h-play").click()
+    find("#h-b").click()
+    find("#h-home").click()
+    find("[aria-label='Silenciar Melodía']").click()
+    for width in (1024, 780, 320, 390):
+        page.set_viewport_size({"width": width, "height": 844})
+        expect(find("#h-mobile-style")).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    find("#h-mobile-style").select_option("4")
+    page.screenshot(path="studio-harmony-mobile.png", full_page=True)
+    find("#h-send").click()
+    expect(find("#count")).to_have_text("4")
+    expect(find("#bpm")).to_have_value("200")
+    expect(find(".mute").first).to_have_attribute("aria-pressed", "true")
+    expect(find(".name").first).to_contain_text("Saxo alto")
+    expect(find("#source")).to_have_value("432")
+    path = save("#save", "mix.eizy")
+    find("#project").set_input_files(path)
+    expect(find("#busy")).to_be_hidden()
+    expect(find("#count")).to_have_text("4")
+    with wave.open(str(save("#export", "mix.wav"))) as wav:
+        assert abs(wav.getnframes() / wav.getframerate() - 4.8) < .01
+        assert any(wav.readframes(44100))
+    expect(find("#notice")).to_be_hidden()
+    find(".name").nth(2).click()
+    find("[data-tab=notes]").click()
+    find("#transcribe").click()
+    expect(find("#toHarmony")).to_be_enabled()
+    midi = save("#midi", "take.mid")
+    find("#toHarmony").click()
+    expect(find("#h-message")).to_contain_text("estimado")
+    find("#h-file").set_input_files(midi)
+    expect(find("#h-title")).to_have_text("take")
+    find("#h-groove").select_option("none")
+    find("#h-send").click()
+    expect(find("#count")).to_have_text("7")
+    expect(find("#notice")).to_be_hidden()
+    find("#harmonyTab").click()
+    find("#h-file").set_input_files({"name": "bad.xml", "mimeType": "application/xml", "buffer": b"<invalid/>"})
+    expect(find("#notice")).to_have_text(re.compile(".+"))
+    expect(find("#h-title")).to_have_text("take")
+    assert not errors, errors
+    page.close()
+    print("Seven arrangements, notation, MXL/MIDI, A/B, mobile, playback and multitrack save/restore passed.")
+
+
+if __name__ == "__main__":
+    with local_app() as url, tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.getenv("STUDIO_CHROME"))
+        try:
+            smoke(browser, url, Path(tmp))
+        finally:
+            browser.close()

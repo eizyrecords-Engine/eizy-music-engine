@@ -9,10 +9,11 @@ From the repository root, install the Python package in a virtual environment. F
 ```sh
 python -m pip install -e .
 python -m unittest discover -s tests -v
-node --test tests/studio.test.cjs
+node --test tests/*.test.cjs
 python -m pip install "playwright>=1.50,<2"
 python -m playwright install chromium
 python tests/browser/studio_smoke.py
+python tests/browser/harmony_smoke.py
 ```
 
 Server tests use stub outputs for optional model jobs. When testing actual inference, record the model version, device, input length, run time and known issues. Do not commit weights or recordings. Check both a cold start and a second run with cached weights.

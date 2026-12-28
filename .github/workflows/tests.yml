@@ -33,9 +33,11 @@ jobs:
           python -m pip install 'playwright>=1.50,<2'
           python -m playwright install --with-deps chromium
       - name: Audio, session and format tests
-        run: node --test tests/studio.test.cjs
+        run: node --test tests/*.test.cjs
       - name: Studio in Chromium
         run: python tests/browser/studio_smoke.py
+      - name: Harmony in Chromium
+        run: python tests/browser/harmony_smoke.py
       - name: Save desktop and mobile previews
         if: always()
         uses: actions/upload-artifact@v4

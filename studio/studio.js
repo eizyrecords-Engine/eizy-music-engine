@@ -333,7 +333,7 @@
   }
   function enabled() {
     for (const el of $all('[data-needs=track]')) el.disabled = !tracks.length || recording
-    for (const el of $all('#open,#import,#choose,#demo,#more,#addBase,#backDemo,.remove')) el.disabled = recording
+    for (const el of $all('#harmonyTab,#open,#import,#choose,#demo,#more,#addBase,#backDemo,.remove')) el.disabled = recording
     $('params').disabled = !tracks.length || recording
     $('record').classList.toggle('on', recording)
     $('record').title = recording ? 'Terminar grabación' : 'Grabar micrófono'
@@ -582,7 +582,7 @@
     }
     $('analysisHint').textContent = r ? 'Estimación por ventanas. Pulsa un acorde para ir al fragmento. El guion indica señal insuficiente.' :
       'Selecciona una pista para estimar su tempo, tonalidad y acordes.'
-    $('midi').disabled = $('xml').disabled = !notes.length || recording
+    $('toHarmony').disabled = $('midi').disabled = $('xml').disabled = !notes.length || recording
     $('detected').replaceChildren(...notes.slice(0, 160).map(n => chip(dsp.pitchName(n.midi), n.start, selected.offset)))
     const count = notes.length ? notes.length + ' notas · Vista de las primeras ' + Math.min(notes.length,160) + '. ' : ''
     const basic = $('mode').value === 'basic'
@@ -658,15 +658,66 @@
   $('setup').onclick = $('help').onclick = () => $('guide').showModal()
   $('close').onclick = () => $('guide').close()
   document.addEventListener('keydown', e => {
-    if (busy || recording || $('guide').open || e.target.closest('input,select,textarea,button') || e.repeat) return
+    if (!$('harmony').hidden || busy || recording || $('guide').open || e.target.closest('input,select,textarea,button') || e.repeat) return
     if (e.code === 'Space') { e.preventDefault(); $('play').click() }
     if (e.key === 'Home') { e.preventDefault(); seek(0) }
   })
   window.addEventListener('beforeunload', e => {
     if (dirty || recording) { e.preventDefault(); e.returnValue = '' }
   })
+  // Both workspaces share the audio context. A take is only committed after
+  // validating the entire group, so a failed import leaves the mix intact.
+  function workspace(harmony) {
+    if (busy || recording) return
+    if (harmony) stop()
+    else harmonyView.pause()
+    $('mixWorkspace').hidden = $('open').hidden = $('save').hidden = harmony
+    $('harmony').hidden = !harmony
+    $('mixTab').setAttribute('aria-pressed', !harmony)
+    $('harmonyTab').setAttribute('aria-pressed', harmony)
+    if (harmony) harmonyView.show()
+    else layout()
+  }
+  function addHarmony(title, options, channels, offset) {
+    if (busy || recording) throw Error('Termina la operación actual.')
+    const added = channels.map(({ name, color, samples, volume, muted }, i) => {
+      const buffer = audioContext().createBuffer(1, samples.length, 44100)
+      buffer.copyToChannel(samples, 0)
+      const t = makeTrack(name, buffer, offset, tracks.length + i)
+      t.params.source = t.params.tuning = options.tuning
+      Object.assign(t, { color, muted, volume })
+      return t
+    })
+    check(tracks.concat(added))
+    const different = tracks.length && bpm() !== options.bpm
+    if (!tracks.length) {
+      if ($('title').value === 'Sesión sin título') { $('title').value = title.slice(0, 56); sizeTitle() }
+      setBpm(options.bpm)
+    }
+    workspace(false)
+    tracks.push(...added)
+    dirty = true
+    cursor = offset
+    render(added[0])
+    status('Harmony · ' + added.length + ' pistas a ' + options.bpm + ' BPM.' +
+      (different ? ' La cuadrícula de la sesión sigue a ' + bpm() + ' BPM.' : '') +
+      (tracks.some(t => t.solo) ? ' Hay otras pistas en solo.' : ''))
+  }
+  const harmonyView = window.EizyHarmony.mount({ audioContext, icon, fill, clock, download, warn, addHarmony })
+  $('mixTab').onclick = () => workspace(false)
+  $('harmonyTab').onclick = () => workspace(true)
+  $('toHarmony').onclick = () => {
+    if (!selected?.notes.length || busy || recording) return
+    const { name, notes, params, offset } = selected
+    const converted = notes.map(n => ({ at: n.start * bpm() / 60, dur: (n.end - n.start) * bpm() / 60, midi: n.midi }))
+    try {
+      harmonyView.transcription(name, converted, bpm(), params.tuning, offset)
+      workspace(true)
+    } catch (e) { warn(e.message) }
+  }
   new ResizeObserver(layout).observe($('drop'))
   sizeTitle(); fill($('master')); render(null); frame()
+  if (location.hash === '#harmony') workspace(true)
   if (['127.0.0.1','localhost'].includes(location.hostname)) {
     fetch('api/capabilities').then(r => r.ok ? r.json() : {}).then(data => { ai = data; lab() }).catch(() => {})
   }

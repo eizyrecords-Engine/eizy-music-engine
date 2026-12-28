@@ -25,6 +25,26 @@ Para trabajar sin servidor abre `studio/index.html` en un navegador reciente. Si
 - Abre el MIDI en FL Studio para revisar alturas y duraciones. El MIDI usa 480 PPQ y conserva el tiempo de cada evento. MusicXML crea un borrador en 4/4 cuantizado a semicorcheas, con silencios y ligaduras entre compases. Separa las notas superpuestas en voces. Revisa en MuseScore la métrica, las octavas, las alteraciones, los acordes y la digitación.
 - **Acompañamiento** carga la base de práctica o importa un archivo. Si añades la demo a una sesión entre 60 y 240 BPM puedes ajustar su velocidad. Para pedir una nueva base, copia la solicitud, úsala en ChatGPT con Sound e importa el WAV resultante. El estudio no transmite grabaciones a Sound.
 
+## EIZY Harmony
+
+En la cabecera de EIZY Studio, abre **Harmony**. Puedes practicar con el ejercicio de escala o pulsar **Abrir partitura**. Para enlazar directamente a la mesa de armonía, usa el fragmento `#harmony` al final del enlace del estudio.
+
+1. Importa MusicXML de tipo score-partwise, MXL o MIDI de tipo 0/1 con resolución PPQ. Elige la parte que lleve la melodía. Si el archivo tiene una sola pista polifónica, el estudio intenta aislar la voz superior. Para un resultado más preciso exporta una parte melódica con cifrado. Convierte antes cualquier PDF o imagen a MusicXML.
+2. En **A · Base**, comprueba los acordes originales o estimados. Pulsa una celda y **Editar base** para corregir un símbolo. Se admiten símbolos como Dm7, Emaj7/G#, G7b9 y N.C. La restauración recupera los acordes de la importación.
+3. En **B · Arreglo**, elige una de las siete técnicas. Cambia entre A y B desde el mismo pulso. Los métodos son bajo móvil, acordes sobre pedales, suspensiones y voces interiores, cadenas cromáticas, planos por cuartas, bloques y pasos disminuidos y síntesis de recursos. Pueden coincidir en pasajes breves. El motor evalúa las notas de la melodía, el espacio disponible y el movimiento entre las voces. Revisa el resultado con tu instrumento.
+4. Elige piano o saxo alto, fraseo recto o swing, 30 a 200 BPM, 432, 440 o 444 Hz y una octava adicional. Prueba jazz, bossa nova, salsa o timba, con o sin clave de son o rumba en 2–3 o 3–2. También puedes usar la clave sola. Las pistas se sintetizan localmente.
+5. Usa **M** para silenciar la melodía y practicarla, o **S** para escuchar un canal aislado. **A multipista** añade el audio de melodía, voicings, bajo y, si está activa, percusión. El estado de solo se traduce en silencios para conservar las demás pistas de la sesión. Al partir de una transcripción se respeta el inicio de su toma. La primera importación en una sesión vacía define el tempo. Las tomas siguientes no cambian la cuadrícula existente.
+6. Guarda el audio y la mezcla con **Guardar** en Multipista. Exporta también **MusicXML** en Harmony para conservar la melodía, los acordes y las notas de piano y bajo de la versión elegida. El archivo .eizy contiene el audio renderizado. Los cambios de cifrado de Harmony viven en memoria hasta recargar la página o abrir otra partitura.
+
+Para pasar de audio a partitura, selecciona la toma en **Multipista → Transcripción → Transcribir pista → Abrir en Harmony**. Esta ruta propone una línea melódica y una armonía en 4/4 a partir del tempo de la sesión. Es una estimación.
+
+### Alcance de la lectura
+
+- Hasta 8 MiB, 10 000 notas y 4096 negras por partitura. Cada render admite cinco minutos por canal, sujeto a la memoria del dispositivo y los límites de la sesión.
+- Compás constante y tempo inicial. El lector sigue los compases escritos y no desarrolla las repeticiones. La vista utiliza notas en tono de concierto y enarmónicos simplificados. En pasajes MIDI densos, comprueba la duración y las alteraciones en un editor de partituras.
+- La exportación de notas mantiene el ritmo escrito. El swing, la afinación de referencia, los timbres, la percusión y los niveles se conservan en el audio. El diseño editorial, las indicaciones de ejecución y las voces descartadas del original no se reproducen.
+- La partitura se procesa en el navegador. El estudio incluye la fuente Bravura de Steinberg bajo SIL Open Font License 1.1, con su licencia en [Bravura-LICENSE.txt](../studio/Bravura-LICENSE.txt).
+
 ## Modelos opcionales
 
 El estudio básico no necesita paquetes externos. Con `--ai` el servidor detecta módulos instalados. La detección confirma la presencia del paquete. La primera ejecución comprueba de hecho si los pesos y el hardware permiten inferencia. Usa entornos independientes para evitar conflictos entre TensorFlow, PyTorch y CUDA. Los ejemplos siguientes usan Python 3.11. Sustituye el ejecutable por el de tu instalación.
