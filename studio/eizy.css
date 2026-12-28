@@ -206,3 +206,51 @@ dialog .panel-title h2{font-size:1.1rem}
 #harmony select,#harmony #h-instrument,#harmony .h-rhythm select,select{background-image:url(chevron.svg)}
 @media(max-width:780px){#h-part{max-width:36%;width:115px}.h-identity small{font-size:.6rem;letter-spacing:.14em}.h-head:has(#h-part:not([hidden])) .h-identity{min-width:0;flex:1 1 49%}}
 @media(max-width:380px){header>#open,header>#save{padding:0 5px}#harmony .h-prefs #h-tune{padding-right:20px;background-position:right 4px center}}
+
+/* Piano articulation, voicing spread and bass phrasing are independent. */
+.h-ensemble{display:grid;grid-template-columns:1.16fr .98fr 1.1fr;gap:12px;padding:12px 16px 14px;background:linear-gradient(130deg,#21191e,#171316);border-block:1px solid var(--line)}
+.h-ensemble label{display:grid;gap:5px;min-width:0;font:700 .77rem DM;color:#d1c1ca}
+#harmony .h-ensemble select{min-width:0;width:100%;height:35px;padding-left:11px;font:400 .89rem DM;padding-right:25px;border-color:#f9dde51e}
+.h-console .panel-title #h-expand{padding:0 6px;min-width:28px;min-height:34px}
+#h-expand[aria-pressed=true]{background:#640b27}
+#harmony.expanded .h-grid{display:block}
+#harmony.expanded .h-bank,#harmony.expanded .h-mixer{display:none}
+#harmony.expanded .h-ensemble{display:flex;flex-wrap:wrap}
+#harmony.expanded .h-ensemble label{flex:1}
+#harmony.expanded .h-console .h-sheet{flex:none}
+#h-voices{min-height:1.4em}
+#h-degrees{color:#d4b7ff;white-space:pre-wrap;font:700 .82rem/1.45 DM;margin-top:4px}
+.h-analyze{display:flex;flex-direction:column;align-items:flex-end;width:47%;max-width:385px;gap:5px}
+.h-analyze #h-keys{width:100%;max-width:none}
+#h-guide{color:#f2bbc9;font:700 .84rem DM;min-height:31px;padding:0 6px;gap:6px}
+#h-guide svg{width:15px}
+.sample-credit{color:#d9afb9;font-size:.81rem;text-decoration:underline;text-underline-offset:3px}
+#h-deck{display:flex;gap:7px;flex-wrap:wrap;margin:12px 0 20px}
+#h-deck div{flex:1;text-align:center;background:linear-gradient(#372439,#251f29);padding:10px;display:grid;color:#f6f2ff;border-radius:9px;gap:5px}
+#h-where{color:#f7a4bc;font-weight:700;letter-spacing:.1em;overflow-wrap:anywhere}
+#h-change{margin:10px 0 16px;font:700 1.6rem Manrope;overflow-wrap:anywhere}
+#h-deck small{color:#dcc0ff;font:700 1rem DM}
+#h-lesson .inside p{line-height:1.5;margin:5px 0 12px;font-size:.96rem}
+#h-tip{color:#ffd2df}
+#h-staff svg{margin:0}
+#h-scroll{min-height:382px}
+#h-cells button{font-variant-numeric:tabular-nums}
+@media(max-width:1230px){
+ .h-ensemble{gap:7px;padding:10px 9px}
+ #harmony .h-ensemble select{font-size:.8rem;padding-left:7px;background-position:right 6px center;padding-right:18px}
+}
+@media(max-width:780px){
+ .h-ensemble{gap:5px;padding:9px 8px 11px;grid-template-columns:1.07fr .93fr 1fr}
+ .h-ensemble label{font-size:.72rem}
+ #harmony .h-ensemble select{padding-right:14px;background-size:10px;background-position:right 4px center;font-size:.77rem;padding-left:6px}
+ #h-guide{font-size:.75rem;min-height:34px;padding:0 3px}
+ #h-degrees{font-size:.73rem}
+ .h-analyze{width:43%}
+ #harmony .h-console .panel-title{gap:3px}
+ .h-console .panel-title #h-expand{min-width:26px;padding:0 4px}
+ .h-legend{padding-inline:8px}
+}
+@media(max-width:370px){.h-console .panel-title>span:first-child{display:none}#h-guide svg{display:none}.h-ensemble label{font-size:.71rem}#harmony .h-ensemble select{font-size:.72rem}.h-ab button{padding:0 5px}}
+#h-harmony-tip{padding:10px 12px;border-left:2px solid #fd84a9;background:#f979a00f;color:#ffe3eb;border-radius:0 8px 8px 0}
+#h-lesson h2{font-size:clamp(1.15rem,5.1vw,1.65rem);overflow-wrap:anywhere}
+#h-lesson .dialog-actions{flex-wrap:wrap}

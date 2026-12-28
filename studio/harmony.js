@@ -39,7 +39,9 @@
     let beat = 0, loop = false, playing = false, start = 0, currentBpm = 0, voices = [], raf
     let renderJob, cached, sending = false, loading = 0, frozen=null
     let bars = [], shown = '', active = -1, scale = 44, octave = 0, cells = [], channels = []
-    let profile={}
+    const comping=root.EizyComping
+    let originalTake, shownKey='', stopAt=Infinity, lessonIndex=0
+    let performedPiano=[],performedBass=[],profile={}
     const localModel='eizy.atril.voicings.v1'
     try{profile=JSON.parse(localStorage.getItem(localModel))||{}}catch{}
     const message = text => { $('message').textContent = text }
@@ -49,7 +51,8 @@
       return {
         bpm:tempo($('bpm').value), tuning:parseInt($('tune').value,10), octave,
         instrument:$('instrument').value, swing:+$('swing').value,
-        groove:$('groove').value, clave:$('clave').value
+        groove:$('groove').value, clave:$('clave').value,
+        comp:$('comp').value, hand:$('hand').value, bassMode:$('bassMode').value
       }
     }
     function configureDrums() {
@@ -63,6 +66,7 @@
       gains()
     }
     function activeGain(c) {
+      if(stopAt<Infinity)return ['piano','bass'].includes(c.id)?c.volume:0
       return (c.muted || (!c.solo && channels.some(t => t.solo))) ? 0 : c.volume
     }
     function gains() {
@@ -125,7 +129,8 @@
         $('learn').disabled=$('again').disabled=useBase
         selected = i
         compare = useBase
-        take = arrangement
+        originalTake=arrangement
+        voiceArrangement()
         styles.forEach((_,j) => press('style-'+j, j===selected && !compare))
         $('mobile-style').value = selected
         $('method').textContent = compare ? 'A · Cifrado base' : 'B · Método '+pad(i+1)
@@ -145,11 +150,23 @@
     }).observe(view)
     $('a').onclick = () => {choose(selected,true);library.save()}
     $('b').onclick = () => {choose(selected);library.save()}
+    function voiceArrangement(){
+      const opts=options()
+      take=comping.play(score,originalTake,{...opts,style:compare?'base':styles[selected][0]})
+      const swung=notes=>audio.phrase({notes,pickup:score.pickup,beats:score.beats,meter:score.meter},take.swing)
+      performedPiano=swung(take.piano)
+      performedBass=swung(take.bassLine)
+      $('comp').options[0].textContent='Auto · '+({jazz:'Jazz',timba:'Timba',salsa:'Salsa',bossa:'Bossa'}[take.feel] || 'Base')
+      $('bassMode').options[0].textContent=!compare&&styles[selected][0]==='pedal'?'Pedal':
+        ['jazz','space'].includes(take.feel)?'Walking jazz':'Sostenido'
+      $('bassMode').disabled=!compare && styles[selected][0]==='pedal'
+    }
     function rebuild() {
       bars = notation.measures(score,take,octave*12)
       const unit = Math.max(41, Math.min(120, Math.max(...bars.map(b => Math.max(...b.parts.map(p => p.length))*23*notation.ticks/(b.end-b.start)))))
       const chordWidth = Math.min(320,Math.max(...take.chords.map(c=>(c.name.length*9.2+24)/Math.max(.25,c.dur))))
-      scale = Math.max(chordWidth,unit, Math.min(64, Math.floor((view.clientWidth-1)/score.beats)))
+      scale = Math.max(chordWidth,unit, ...bars.map(b=>b.minScale||0), take.feel==='held'?58:82)
+      $('scroll').style.minHeight=notation.height+38+'px'
       $('scroll').style.width = Math.max(1,scale*score.beats)+'px'
       $('clefs').innerHTML = notation.clefs(score.meter,bars[0].register)
       cells = take.chords.map(c => {
@@ -162,7 +179,7 @@
         return b
       })
       $('cells').replaceChildren(...cells)
-      shown = ''
+      shown = shownKey = ''
       active = -1
       update(true)
     }
@@ -179,11 +196,11 @@
     }
     view.onscroll = paint
     $('staff').onclick = e => seek((e.clientX - $('scroll').getBoundingClientRect().left)/scale)
-    function indexAt(chords) {
+    function indexAt(chords,time=beat) {
       let left = 0, right = chords.length
       while (left < right) {
         const middle = (left+right)>>1
-        if (chords[middle].at <= beat+1e-6) left = middle+1
+        if (chords[middle].at <= time+1e-6) left = middle+1
         else right = middle
       }
       return Math.max(0,left-1)
@@ -194,13 +211,17 @@
       const sub = (pos < 0 ? beat : pos%score.barBeats)*Number(score.meter.split('/')[1])/4
       $('position').textContent = String(bar).padStart(3,'0')+'.'+pad(Math.floor(sub)+1)
       $('time').textContent = clock(beat*60/tempo($('bpm').value))
-      const x = beat*scale
+      const phase=(beat-pickup)%1, ratio=take.swing/100
+      const straight=phase<0?phase:phase<ratio?phase*.5/ratio:.5+(phase-ratio)*.5/(1-ratio)
+      const x = (beat+straight-phase)*scale
       $('pointer').style.transform = 'translateX('+x+'px)'
       if (follow && (x < view.scrollLeft || x > view.scrollLeft+view.clientWidth-8)) {
         view.scrollLeft = Math.max(0,x-.18*view.clientWidth)
       }
       paint()
-      const j = indexAt(take.chords)
+      const hit=performedPiano[indexAt(performedPiano)], step=performedBass[indexAt(performedBass)]
+      const audible=playing && hit && hit.at<=beat+1e-6 && beat<hit.at+hit.dur-1e-6
+      const j = audible && hit.early?hit.chordIndex:indexAt(take.chords)
       if (beat + 1e-6 < take.chords[0].at) {
         cells[active]?.classList.remove('playing')
         active = -1
@@ -208,11 +229,15 @@
         $('symbol').textContent = '—'
         $('voices').textContent = 'Sin acompañamiento'
         $('keys').innerHTML = notation.keyboard([],score.key)
+        $('degrees').textContent=''
+        $('guide').disabled=true
         $('edit').disabled = true
         return
       }
       $('edit').disabled = false
-      if (j===active) return
+      const signature=[j,playing?step?.at:'',audible?hit.at:'',playing].join('/')
+      if(signature===shownKey && active===j)return
+      shownKey=signature
       cells[active]?.classList.remove('playing')
       cells[j]?.classList.add('playing')
       active = j
@@ -220,13 +245,20 @@
       if (!c) return
       $('current').textContent = 'A · '+(base.chords[indexAt(base.chords)]?.name||'—')
       $('symbol').textContent = c.name
-      const keys = [c.bass,...c.voicing].filter(n => n!=null).map(m => m+octave*12)
-      $('voices').textContent = keys.map((m,i) => notation.chordPitch(m,score.key,c.name,i===0).label).join('  ·  ') || 'Sin acompañamiento'
-      $('keys').innerHTML = notation.keyboard(keys,score.key)
+      const bass=playing && step && step.at<=beat && beat<step.at+step.dur ? step.bass:c.bass
+      const hand=playing ? audible?hit.voicing:[] : c.voicing
+      const keys=[bass,...hand].filter(n=>n!=null).map(m=>m+octave*12)
+      $('guide').disabled=!c.voicing.length
+      $('voices').textContent=keys.map((m,i)=>notation.chordPitch(m,score.key,i?c.name:bass===c.bass?c.name:undefined,i===0).label).join(' · ') || 'Sin acompañamiento'
+      $('degrees').textContent=hand.length?(audible&&hit.early?'Anticipación':'Piano')+'  ·  '+hand.map(p=>comping.degree(c.name,p)).join('   '):playing&&c.voicing.length?'Pausa del piano':''
+      $('keys').innerHTML=notation.keyboard(keys,score.key)
     }
     function ready() {
-      message(bars.length+' compases · '+score.notes.length+' notas · '+
-        (score.chords.length ? 'Cifrado de partida' : 'Cifrado estimado · Revisa la base'))
+      const form=take.swing>50?'Swing '+take.swing+' %':take.feel==='held'?'Sostenido':'Recto'
+      message(bars.length+' compases · '+score.notes.length+' notas · '+form+
+        (score.chords.length ? '' : ' · Cifrado estimado · Revisa la base')+
+        (take.fallback?' · '+take.fallback+' posiciones cerradas por registro':''))
+      update(false)
     }
     function load(next, source, at = 0) {
       const initial = engine.arrange(next,'base')
@@ -342,6 +374,7 @@
         }
       }
       playing = false
+      stopAt=Infinity
       voices = []
       $('play').innerHTML = icon('play')
       $('play').setAttribute('aria-label','Reproducir')
@@ -351,6 +384,7 @@
     function frame() {
       if (!playing || !voices.length) return
       const elapsed = Math.max(0, now())
+      if(elapsed>=stopAt){const back=take.chords[lessonIndex]?.at||0;pause();beat=back;update(true);return}
       if (!loop && elapsed>=score.beats) { pause(); beat=0; update(true); return }
       beat = elapsed%score.beats
       update(true)
@@ -370,7 +404,7 @@
       if (!signal.aborted) cached = result
       return result
     }
-    async function play() {
+    async function play(practice=false) {
       if (playing || sending) return
       const job = renderJob = new AbortController()
       const opts = options()
@@ -389,7 +423,7 @@
           const source = ctx.createBufferSource(), gain = ctx.createGain()
           source.buffer = ctx.createBuffer(1,data.length,44100)
           source.buffer.copyToChannel(data,0)
-          source.loop = loop
+          source.loop = !practice && loop
           gain.gain.value = activeGain(c)
           source.connect(gain).connect(ctx.destination)
           voices.push({source,gain,c})
@@ -398,8 +432,15 @@
         start = when-beat*60/currentBpm
         for (const v of voices) {
           v.gain.gain.setValueAtTime(0,when)
-          v.gain.gain.linearRampToValueAtTime(activeGain(v.c),when+.004)
+          const volume=activeGain(v.c)
+          v.gain.gain.linearRampToValueAtTime(volume,when+.004)
           v.source.start(when,beat*60/currentBpm)
+          if(practice){
+            const until=when+Math.max(.035,(stopAt-beat)*60/currentBpm)
+            v.gain.gain.setValueAtTime(volume,until-.02)
+            v.gain.gain.linearRampToValueAtTime(0,until)
+            v.source.stop(until+.002)
+          }
         }
         ready()
         frame()
@@ -436,9 +477,11 @@
       rebuild()
       refresh()
     }
-    for (const id of ['bpm','swing','tune','instrument','groove','clave']) $(id).onchange = () => {
+    for (const id of ['bpm','swing','tune','instrument','groove','clave','hand','comp','bassMode']) $(id).onchange = () => {
       $('bpm').value = tempo($('bpm').value)
       if (id==='groove') configureDrums()
+      voiceArrangement()
+      rebuild()
       library.save()
       refresh()
     }
@@ -476,22 +519,90 @@
         if(!score)return
         const {title,key,meter,beats,barBeats,notes,chords,pickup}=score
         const settings={method:selected,base:compare,octave,hands:frozen?.hands}
-        for(const k of ['swing','tune','groove','clave','instrument'])settings[k]=$(k).value
+        for(const k of ['swing','tune','groove','clave','instrument','hand','comp','bassMode'])settings[k]=$(k).value
         return {score:{title,key,meter,beats,barBeats,notes,chords,pickup,bpm:tempo($('bpm').value),parts:[],warnings:[]},settings}
       },
       restore({score:stored,settings}){
         ++loading
         load(stored,null)
-        for(const k of ['swing','tune','groove','clave','instrument']){
+        for(const k of ['swing','tune','groove','clave','instrument','hand','comp','bassMode']){
           if(Array.from($(k).options).some(o=>o.value===settings[k]))$(k).value=settings[k]
         }
         configureDrums()
+        if(!settings.comp){
+          $('comp').value='held'
+          $('hand').value='atril'
+          $('bassMode').value='hold'
+        }
         if(Array.isArray(settings.hands))frozen={method:settings.method,hands:settings.hands}
         octave=settings.octave
         press('oct',!!octave)
         choose(settings.method,settings.base)
       }
     })
+    $('expand').onclick=()=>{
+      let full=panel.classList.toggle('expanded')
+      const label=full?'Volver a la mezcla':'Ampliar partitura'
+      press('expand',full)
+      $('expand').title=label
+      $('expand').setAttribute('aria-label',label)
+      rebuild()
+    }
+    $('guide').onclick=()=>{
+      lessonIndex=active
+      pause()
+      const c=take.chords[lessonIndex], next=take.chords[lessonIndex+1]
+      if(!c?.voicing.length)return
+      const hits=take.piano.filter(hit=>hit.chordIndex===lessonIndex)
+      const name=(n,cell)=>notation.chordPitch(n+12*octave,score.key,cell.name).label
+      const label=n=>name(n,c)
+      $('where').textContent=(1+Math.floor((c.at-(score.pickup||0))/score.barBeats)>0?
+        'COMPÁS '+(1+Math.floor((c.at-(score.pickup||0))/score.barBeats)):'ANACRUSA')+'   ·   '+(compare?'CIFRADO BASE':titles[selected].toUpperCase())
+      $('change').textContent=next?.voicing.length?c.name+'  →  '+next.name:c.name
+      $('deck').replaceChildren(...c.voicing.map(p=>{
+        const a=el('div','')
+        a.append(el('strong',label(p)),el('small',comping.degree(c.name,p)))
+        return a
+      }))
+      $('harmony-tip').textContent=comping.explain(take.chords,lessonIndex)
+      $('harmony-tip').hidden=!$('harmony-tip').textContent
+      const shared=c.voicing.filter(n=>next?.voicing.includes(n))
+      const steps=[]
+      for(const p of c.voicing)if(!shared.includes(p)&&next?.voicing.length){
+        const q=next.voicing.filter(n=>!shared.includes(n)&&!steps.some(s=>s.q===n)).sort((a,b)=>Math.abs(a-p)-Math.abs(b-p))[0]
+        if(q!=null&&Math.abs(q-p)<=2&&!steps.some(pair=>pair.q===q))steps.push({p,q})
+      }
+      const cues=steps.map(({p,q})=>label(p)+(q>p?' sube a ':' baja a ')+name(q,next))
+      if(shared.length)cues.unshift('mantén '+shared.map(p=>{
+        const a=comping.degree(c.name,p), b=comping.degree(next.name,p)
+        return label(p)+(a&&b&&a!==b?' ('+a+' → '+b+')':'')
+      }).join(' y '))
+      const first=cues.join('. ')
+      $('motion').textContent=first?cues.map(t=>t[0].toUpperCase()+t.slice(1)+'.').join(' '):
+        next?.voicing.length?'Escucha la voz superior. Va de '+label(c.voicing.at(-1))+' a '+name(next.voicing.at(-1),next)+'.':'Sostén la última posición. Canta primero la voz superior y luego una interior.'
+      const fine=hits.some(h=>Math.abs(2*h.at-Math.round(2*h.at))>1e-5)
+      const rhythm=hits.map(h=>{
+        const x=h.at-(score.pickup||0), b=score.barBeats
+        const t=((x%b)+b)%b
+        const time=1+Math.floor(t+1e-6)
+        return time+(['',' e',' y',' a'][Math.round(t%1*4)]||'')+(h.early?' (anticipa)':'')
+      })
+      $('rhythm-info').textContent=(score.meter==='4/4'?(fine?'Subdivide cada pulso en «1 e y a». ':'Cuenta «1 y 2 y 3 y 4 y». ')+'Toca en '+rhythm.join(' · ')+'. ':'Sigue las entradas y los silencios de la línea violeta. ')+
+        (take.swing>50?'La segunda corchea se retrasa con el swing. ':'')+
+        (hits[0]?.early?'La primera entrada se adelanta al cambio de bajo. ':'')
+      const noRoot=!c.voicing.some(n=>n%12===engine.parseChord(c.name)?.root)
+      $('tip').textContent=($('hand').value==='drop' && c.voicing.at(-1)-c.voicing[0]>=12?'Drop 2. La segunda voz desde arriba baja una octava para abrir el acorde. ':
+        noRoot?'El piano omite la fundamental. Escucha qué aporta el bajo. ':'')+
+        'Toca la mano del piano. Después silencia Voicings con M y acompaña tú.'
+      $('lesson').showModal()
+    }
+    $('practice').onclick=()=>{
+      const c=take.chords[lessonIndex], n=take.chords[lessonIndex+1]
+      $('lesson').close()
+      beat=Math.min(c.at,take.piano.find(h=>h.chordIndex===lessonIndex)?.at??c.at)
+      stopAt=n?.voicing.length?Math.min(n.at+n.dur,n.at+2):c.at+c.dur
+      update(true);play(true)
+    }
     function modelInfo(){
       $('rating').textContent=(profile.count||0)+' valoraciones en este navegador. Se guardan preferencias de intervalos, sin copiar la partitura.'
     }
@@ -510,7 +621,7 @@
       saveProfile(root.EizyModel.train(profile,...args,sign))
       if(sign<0){
         const prior=c.voicing.join()
-        choose(selected,false,{index:active,hands:take.chords.map(n=>n.voicing)})
+        choose(selected,false,{index:active,hands:originalTake.chords.map(n=>n.voicing)})
         library.save()
         message(take.chords[active]?.voicing.join()===prior?'Esta posición conserva mejor la melodía. Preferencia registrada.':'Otra distribución · Preferencia registrada.')
       }else message('Preferencia aprendida · Se aplicará al elegir el próximo arreglo.')

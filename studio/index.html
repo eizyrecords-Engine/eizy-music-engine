@@ -16,6 +16,8 @@
   <script defer src="harmony-scan.js"></script>
   <script defer src="harmony-import.js"></script>
   <script defer src="harmony-engine.js"></script>
+  <script defer src="harmony-comping.js"></script>
+  <script defer src="harmony-instruments.js"></script>
   <script defer src="harmony-audio.js"></script>
   <script defer src="harmony-score.js"></script>
   <script defer src="harmony.js"></script>
@@ -187,7 +189,7 @@
         <span id="h-meter"></span><span id="h-key"></span>
         <div class="grow"></div>
         <div class="row h-prefs">
-          <select id="h-swing" aria-label="Fraseo de la melodía"><option value="50">Recto</option><option value="60">Swing suave</option><option value="67">Swing</option></select>
+          <select id="h-swing" title="Fraseo de la melodía" aria-label="Fraseo de la melodía"><option value="50">Melodía recta</option><option value="60">Swing suave</option><option value="67">Melodía swing</option></select>
           <select id="h-tune" aria-label="Afinación"><option>432 Hz</option><option>440 Hz</option><option>444 Hz</option></select>
           <button id="h-oct" class="outline" aria-pressed="false" title="Subir una octava a todo el arreglo" aria-label="Subir una octava a todo el arreglo">+1 oct</button>
         </div>
@@ -201,10 +203,22 @@
         </aside>
         <div class="h-console panel">
           <div class="panel-title"><span data-icon="piano"></span> Partitura<div class="grow"></div>
+            <button id="h-expand" data-icon="scan" aria-label="Ampliar partitura" title="Ampliar partitura" aria-pressed="false"></button>
             <div class="h-ab" role="group" aria-label="Comparar">
               <button id="h-a" aria-pressed="false">A · Base</button>
               <button id="h-b" aria-pressed="true">B · Arreglo</button>
             </div>
+          </div>
+          <div class="h-ensemble">
+            <label>Comping<select id="h-comp" aria-label="Ritmo del piano">
+              <option value="auto">Según la base</option><option value="jazz">Jazz · swing</option><option value="space">Jazz · espacios</option><option value="held">Sostenido</option>
+            </select></label>
+            <label>Voicing<select id="h-hand" aria-label="Posición del piano">
+              <option value="rootless">Sin raíz</option><option value="drop">Drop 2</option><option value="atril">Del Atril</option>
+            </select></label>
+            <label>Bajo<select id="h-bassMode" aria-label="Fraseo del bajo">
+              <option value="auto">Según la base</option><option value="walk">Walking</option><option value="hold">Sostenido</option>
+            </select></label>
           </div>
           <div class="h-sheet">
             <div id="h-clefs"></div>
@@ -216,8 +230,9 @@
             <div class="grow"></div><button id="h-edit" data-icon="edit" title="Corregir el cifrado de partida">Editar base</button>
           </div>
           <div class="h-readout">
-            <div class="h-chord"><small id="h-current"></small><strong id="h-symbol"></strong><div id="h-voices"></div></div>
-            <div id="h-keys" aria-label="Teclado del arreglo"></div>
+            <div class="h-chord"><small id="h-current"></small><strong id="h-symbol"></strong><div id="h-voices"></div><div id="h-degrees"></div></div>
+            <div class="h-analyze"><div id="h-keys" aria-label="Teclado del arreglo"></div>
+              <button id="h-guide" data-icon="book">Estudiar acorde</button></div>
           </div>
           <div class="h-feedback">
             <button id="h-learn" data-icon="heart" title="Aprender de las voces de este acorde">Me gusta</button>
@@ -242,10 +257,20 @@
         </aside>
       </div>
       <footer>
-        <span id="h-message" role="status"></span><div class="grow"></div>
+        <span id="h-message" role="status"></span><a class="sample-credit" href="AUDIO-CREDITS.txt" target="_blank" rel="noopener">Instrumentos</a><div class="grow"></div>
         <details id="h-warnings" hidden><summary id="h-summary"></summary><ul id="h-list"></ul></details>
       </footer>
       <div id="h-drop-tip">Suelta tu partitura aquí</div>
+      <dialog id="h-lesson">
+        <div class="panel-title"><span data-icon="book"></span> Taller de jazz <div class="grow"></div><button class="square" aria-label="Cerrar" data-dismiss data-icon="x"></button></div>
+        <div class="inside"><small id="h-where"></small><h2 id="h-change"></h2>
+          <div id="h-deck"></div><p id="h-harmony-tip" hidden></p>
+          <h3>Conducción de voces</h3><p id="h-motion"></p>
+          <h3>En el piano</h3><p id="h-rhythm-info"></p>
+          <p id="h-tip"></p>
+          <div class="dialog-actions"><button id="h-practice" class="primary" data-icon="play">Oír el enlace</button><button data-dismiss>Volver</button></div>
+        </div>
+      </dialog>
       <dialog id="h-photo">
         <div class="panel-title">Escanear partitura<div class="grow"></div><button class="square" aria-label="Cerrar" data-icon="x" data-dismiss></button></div>
         <div class="inside">
