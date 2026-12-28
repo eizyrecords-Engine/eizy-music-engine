@@ -16,6 +16,17 @@ from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parent
 ASSETS = {
+    "harmony-library.js": "text/javascript; charset=utf-8",
+    "harmony-model.js": "text/javascript; charset=utf-8",
+    "harmony-scan.js": "text/javascript; charset=utf-8",
+    "eizy.css": "text/css; charset=utf-8",
+    "DMSans_400Regular.woff": "font/woff",
+    "DMSans_700Bold.woff": "font/woff",
+    "Manrope_700Bold.woff": "font/woff",
+    "LICENSE-manrope.txt": "text/plain",
+    "LICENSE-dm-sans.txt": "text/plain",
+    "piano.webp": "image/webp",
+    "marca.svg": "image/svg+xml",
     "index.html": "text/html; charset=utf-8",
     "harmony.js": "text/javascript; charset=utf-8",
     "harmony-audio.js": "text/javascript; charset=utf-8",
@@ -29,6 +40,7 @@ ASSETS = {
     "dsp.js": "text/javascript; charset=utf-8",
     "formats.js": "text/javascript; charset=utf-8",
     "studio.css": "text/css; charset=utf-8",
+    "chevron.svg": "image/svg+xml",
     "mark.svg": "image/svg+xml",
     "demo.mp3": "audio/mpeg",
 }
@@ -112,7 +124,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy",
                          "default-src 'self'; style-src 'self' 'unsafe-inline'; "
-                         "worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+                         "worker-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
         self.send_header("Permissions-Policy", "microphone=(self), camera=()")
         self.end_headers()
 

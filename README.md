@@ -17,7 +17,7 @@ Si no tienes Python, el lanzador de Windows abre la edición estática. También
 
 ### EIZY Harmony
 
-Abre **Harmony** junto a **Multipista** para comparar siete rearmonizaciones de una partitura MusicXML, MXL o MIDI. Revisa las voces en el pentagrama, prueba un acompañamiento y lleva cada instrumento a su propia pista. [Cómo usar EIZY Harmony](docs/studio.md#eizy-harmony).
+Abre **Harmony** junto a **Multipista** para comparar siete rearmonizaciones de un archivo MusicXML, MXL o MIDI. También puedes arrastrar una imagen de una melodía impresa, revisar la lectura y guardar el arreglo en tu biblioteca. Revisa las voces en el pentagrama, prueba un acompañamiento y lleva cada instrumento a su propia pista. [Cómo usar EIZY Harmony](docs/studio.md#eizy-harmony).
 
 ### Un ejemplo de ensayo
 
@@ -32,7 +32,7 @@ Si el analizador marca 82 BPM y cuentas la pieza a 164, pulsa **×2**. El piano,
 | IA opcional | Basic Pitch para polifonía, Demucs para separar pistas y SAM Audio para un sonido concreto |
 | Acompañamiento | Base de práctica, importación y solicitud para copiar en ChatGPT con Sound. La generación se hace fuera del estudio |
 
-Las estimaciones requieren revisión musical. Los modelos, sus pesos y sus entornos de ejecución se instalan por separado. La integración de IA es experimental. Las pruebas del servidor usan sustitutos de los modelos.
+Las estimaciones requieren revisión musical. Los modelos externos de audio, sus pesos y sus entornos de ejecución se instalan por separado. La integración de IA es experimental. Las pruebas del servidor usan sustitutos de los modelos.
 
 ## Python toolkit
 
@@ -55,4 +55,4 @@ See [contributing](CONTRIBUTING.md) for JavaScript, browser and server tests, [r
 
 ## Créditos
 
-EIZY Records · 144 Studio. Código y documentación bajo [MIT](LICENSE). La única toma de ejemplo, `studio/demo.mp3`, se creó con Sound para esta demostración. Bravura se distribuye con su [licencia SIL OFL](studio/Bravura-LICENSE.txt). Los modelos externos conservan sus propias licencias. Este repositorio se distribuye sin grabaciones privadas, claves ni un catálogo comercial.
+EIZY Records · 144 Studio. Código y documentación bajo [MIT](LICENSE). La única toma de ejemplo, `studio/demo.mp3`, se creó con Sound para esta demostración. Se incluyen las licencias SIL OFL de [Bravura](studio/Bravura-LICENSE.txt), [DM Sans](studio/LICENSE-dm-sans.txt) y [Manrope](studio/LICENSE-manrope.txt). La identidad visual y el banco de percusión provienen del Aula EIZY. Los modelos externos conservan sus propias licencias. Este repositorio se distribuye sin grabaciones privadas, claves ni un catálogo comercial.
