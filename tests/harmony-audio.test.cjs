@@ -143,3 +143,48 @@ test('Los ajustes inválidos y las tomas canceladas se descartan', async () => {
   await assert.rejects(render(eighths, chord, { bpm: 0 }), /tempo/)
   await assert.rejects(render(eighths, chord, { clave: 'invalida' }), /ajustes/)
 })
+
+test('El Atril adapta la marcha al tempo y respeta la anacrusa, la orientación y la pausa de timba', async () => {
+  for (const groove of ['salsa', 'timba']) {
+    const options = { groove, clave: 'rumba32' }
+    const slow = await render({ beats: 8.5, bpm: 90, pickup: .5 }, {}, options)
+    const fast = await render({ beats: 17, bpm: 180, pickup: 1 }, {}, options)
+    const alternate = await render({ beats: 17, bpm: 180, pickup: 1 }, {}, { groove, clave: 'rumba23' })
+    assert.ok(silent(slow.drums.subarray(0, rate / 3)))
+    assert.ok(slow.drums.every((s, i) => s === fast.drums[i]))
+    assert.ok(!fast.drums.every((s, i) => s === alternate.drums[i]))
+  }
+  const score = { beats: 32, bpm: 120 }
+  const noClave = await render(score, {}, { groove: 'timba', clave: '' })
+  const withClave = await render(score, {}, { groove: 'timba', clave: 'rumba23' })
+  // The last rumba stroke belongs to the player counting the break.
+  assert.ok(silent(noClave.drums.subarray(rate * 15.5)))
+  assert.ok(silent(withClave.drums.subarray(rate * 15.5, rate * 15.75)))
+  assert.ok(rms(withClave.drums.subarray(rate * 15.75)) > .01)
+})
+
+test('Cáscara de diez golpes y contratiempo de jazz audibles sin saturar la mezcla', async () => {
+  const score = { beats: 8, bpm: 120 }
+  const kits = {}
+  for (const groove of ['salsa', 'timba', 'jazz', 'bossa']) {
+    const { drums } = await render(score, {}, { groove, clave: '' })
+    assert.ok(rms(drums) > .025)
+    assert.ok(drums.every(s => Math.abs(s) < .2851))
+    kits[groove] = drums
+  }
+  // First differences isolate the stick attacks from ringing drum skins.
+  function attack(x, beat) {
+    const start = Math.round(rate * beat / 2)
+    let power = 0
+    for (let i = start; i < start + 1984; i++) power += (x[i] - x[i + 1]) ** 2
+    return Math.sqrt(power / 1984)
+  }
+  const positions = Array.from({ length: 16 }, (_, i) => i * .5)
+  assert.deepEqual(positions.filter(t => attack(kits.salsa, t) > .015),
+    [0, 1, 2, 2.5, 3.5, 4, 5, 5.5, 6.5, 7.5])
+  for (const pulse of [1, 3, 5, 7]) {
+    const skip = pulse + 2 / 3
+    assert.ok(attack(kits.jazz, skip) > 1.3 * attack(kits.jazz, pulse + .5))
+    assert.ok(attack(kits.bossa, skip) < attack(kits.bossa, pulse + .5))
+  }
+})
