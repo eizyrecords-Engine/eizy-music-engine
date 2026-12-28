@@ -12,7 +12,7 @@ Para trabajar sin servidor abre `studio/index.html` en un navegador reciente. Si
 2. **Transporte** permite ir al inicio, reproducir, pausar y repetir la sesión. Pulsa la onda para saltar a una posición. Espacio controla la reproducción cuando el foco está fuera de los controles.
 3. **Grabar** solicita el micrófono al pulsar el círculo rojo y añade una pista al terminar. Usa audífonos para evitar que se cuele la mezcla. Cada toma comienza en el cursor. Ajusta **Inicio de pista** si el dispositivo introduce latencia. El navegador y el controlador pueden afectar la sincronización.
 4. **Mezclar** permite cambiar volumen y panorama por pista. M silencia y S activa solo. Si varias pistas están en solo se escuchan juntas. El volumen general también se aplica al archivo exportado.
-5. **Guardar** descarga una sesión local con la extensión `.eizy`. **Abrir** restaura las pistas originales en PCM de 16 bits y sus parámetros. No hay guardado automático. El análisis y la transcripción se recalculan a pedido. Conserva tus originales de alta resolución.
+5. **Guardar** descarga una sesión local con la extensión `.eizy`. **Abrir** restaura las pistas originales en PCM de 16 bits y sus parámetros. La sesión multipista se guarda manualmente. El análisis y la transcripción se recalculan a pedido. Conserva tus originales de alta resolución.
 6. **Exportar WAV** renderiza las pistas audibles en estéreo a 44,1 kHz y 16 bits. Si el pico supera el máximo, reduce la ganancia global. **Descargar pista WAV** conserva solo el audio procesado de la pista, sin desplazamiento, panorama ni volumen del mezclador.
 
 ## Tempo, tonalidad y transcripción
@@ -29,14 +29,32 @@ Para trabajar sin servidor abre `studio/index.html` en un navegador reciente. Si
 
 En la cabecera de EIZY Studio, abre **Harmony**. Puedes practicar con el ejercicio de escala o pulsar **Abrir partitura**. Para enlazar directamente a la mesa de armonía, usa el fragmento `#harmony` al final del enlace del estudio.
 
-1. Importa MusicXML de tipo score-partwise, MXL o MIDI de tipo 0/1 con resolución PPQ. Elige la parte que lleve la melodía. Si el archivo tiene una sola pista polifónica, el estudio intenta aislar la voz superior. Para un resultado más preciso exporta una parte melódica con cifrado. Convierte antes cualquier PDF o imagen a MusicXML.
+1. Importa MusicXML de tipo score-partwise, MXL o MIDI de tipo 0/1 con resolución PPQ. Elige la parte que lleve la melodía. Si el archivo tiene una sola pista polifónica, el estudio intenta aislar la voz superior. Para un resultado más preciso exporta una parte melódica con cifrado. Para una foto, pulsa **Escanear** o suelta la imagen en Harmony. De un PDF, exporta una imagen recortada de la melodía o convierte la partitura a MusicXML.
 2. En **A · Base**, comprueba los acordes originales o estimados. Pulsa una celda y **Editar base** para corregir un símbolo. Se admiten símbolos como Dm7, Emaj7/G#, G7b9 y N.C. La restauración recupera los acordes de la importación.
 3. En **B · Arreglo**, elige una de las siete técnicas. Cambia entre A y B desde el mismo pulso. Los métodos son bajo móvil, acordes sobre pedales, suspensiones y voces interiores, cadenas cromáticas, planos por cuartas, bloques y pasos disminuidos y síntesis de recursos. Pueden coincidir en pasajes breves. El motor evalúa las notas de la melodía, el espacio disponible y el movimiento entre las voces. Revisa el resultado con tu instrumento.
-4. Elige piano o saxo alto, fraseo recto o swing, 30 a 200 BPM, 432, 440 o 444 Hz y una octava adicional. Prueba jazz, bossa nova, salsa o timba, con o sin clave de son o rumba en 2–3 o 3–2. También puedes usar la clave sola. Las pistas se sintetizan localmente.
+4. Elige piano o saxo alto, fraseo recto o swing, 30 a 200 BPM, 432, 440 o 444 Hz y una octava adicional. Prueba jazz, bossa nova, salsa o timba, con o sin clave de son o rumba en 2–3 o 3–2. También puedes usar la clave sola. El navegador combina la síntesis instrumental con 23 golpes del banco del Aula. Compara el ride de jazz, la cáscara de salsa y los cortes de timba a lo largo de ocho compases.
 5. Usa **M** para silenciar la melodía y practicarla, o **S** para escuchar un canal aislado. **A multipista** añade el audio de melodía, voicings, bajo y, si está activa, percusión. El estado de solo se traduce en silencios para conservar las demás pistas de la sesión. Al partir de una transcripción se respeta el inicio de su toma. La primera importación en una sesión vacía define el tempo. Las tomas siguientes no cambian la cuadrícula existente.
-6. Guarda el audio y la mezcla con **Guardar** en Multipista. Exporta también **MusicXML** en Harmony para conservar la melodía, los acordes y las notas de piano y bajo de la versión elegida. El archivo .eizy contiene el audio renderizado. Los cambios de cifrado de Harmony viven en memoria hasta recargar la página o abrir otra partitura.
+6. Guarda el audio y la mezcla con **Guardar** en Multipista. Exporta también **MusicXML** en Harmony para conservar la melodía, los acordes y las notas de piano y bajo de la versión elegida. El archivo .eizy contiene el audio renderizado. En Harmony, **Biblioteca** permite recuperar y volver a editar un arreglo por separado.
 
 Para pasar de audio a partitura, selecciona la toma en **Multipista → Transcripción → Transcribir pista → Abrir en Harmony**. Esta ruta propone una línea melódica y una armonía en 4/4 a partir del tempo de la sesión. Es una estimación.
+
+### Escuchar y ajustar las voces
+
+Los títulos siguen el taller «Estero» del volumen III. La técnica aparece entre paréntesis. El ejercicio abre con **07 · La orilla inversa**. Vuelve al principio y compara **A** con **B**. Antes de Dm11, el arreglo prepara la llegada con Em11♭5 y A7(♭9,♭13). Pulsa el segundo de esos acordes. En la posición inicial del ejemplo el bajo da la y el piano toca sol, si bemol, do sostenido y fa. El sol y el si bemol se mantienen desde el acorde anterior. Activa el solo de Voicings para escuchar el movimiento sin la melodía.
+
+El motor busca posiciones a lo largo de la frase. Considera los ataques y las notas sostenidas, el bajo, las voces guía y las tensiones. Favorece notas comunes, resoluciones cercanas y espacio para la melodía. Reduce la densidad si falta registro. Entre los recursos hay dominantes secundarias alteradas, sustituciones tritonales y estructuras superiores sobre pedal. Algunos símbolos admiten notas omitidas. El teclado y las partes exportadas muestran las alturas que se tocan.
+
+En **B**, selecciona un acorde y pulsa **Me gusta** para favorecer posiciones similares en arreglos posteriores. **Otra posición** registra una preferencia negativa y busca una alternativa para ese ataque si hay espacio. **Mi sonido → Reiniciar preferencias** restaura el perfil inicial del navegador. Las valoraciones se comparten entre quienes usen el mismo perfil de navegador en este sitio.
+
+El modelo de clasificación usa 15 características de intervalos, registro y movimiento. El ajuste inicial se hizo con 141 lecturas de 20 estudios del Atril. Se reservaron cuatro estudios para evaluar la distinción entre posiciones observadas y variantes artificiales con una voz desplazada una octava. Esa prueba mide una tarea limitada. La valoración artística corresponde al músico. El aprendizaje posterior ajusta coeficientes en el dispositivo con las valoraciones explícitas. Las partituras de la comunidad no entrenan el modelo.
+
+### Escanear, guardar y compartir
+
+Para **Escanear**, usa PNG, JPG o WebP de hasta 16 MiB y una melodía impresa en clave de sol. Recorta la parte melódica hasta 384 notas. La lectura parte de 4/4. Comprueba la tonalidad, el compás, las figuras y las alturas. Añade los silencios, puntillos y alteraciones que falten y revisa las ligaduras. Pulsa **Rearmonizar y guardar**. Para varias voces o una edición precisa, usa MusicXML. La foto se procesa en el dispositivo.
+
+- Al importar o confirmar un escaneo se guarda una copia editable de la línea seleccionada, el cifrado y los ajustes musicales. Para guardar el ejercicio inicial usa **Biblioteca → Guardar arreglo**. Conserva el archivo original aparte.
+- Sin sesión se usa IndexedDB en el navegador. Borrar los datos del sitio elimina esas copias. Con sesión en la edición alojada, los nuevos arreglos van a la biblioteca privada de la cuenta. Para trasladar uno local, ábrelo desde **Guardados en este dispositivo** y usa **Guardar arreglo**.
+- Para compartir, entra en **Biblioteca → Publicar**, usa un alias, comprueba el título y confirma que puedes publicar el material. **Copiar enlace** comparte la versión visible en **EIZY Mundo**. El público puede descargar sus notas. Los cambios posteriores permanecen privados hasta **Actualizar versión**. **Retirar** desactiva el enlace, pero no borra copias ya descargadas.
 
 ### Alcance de la lectura
 
@@ -105,4 +123,4 @@ Copia únicamente los archivos de `studio/` a una ruta estática independiente, 
 <a href="/studio/">EIZY Studio</a>
 ```
 
-Usa HTTPS para el micrófono y permite los workers locales en la política del sitio. En un despliegue estático las funciones de navegador y la demo quedan disponibles. Los modelos de IA se usan en la versión local. El sitio no incluye acceso remoto a tu computadora, a tus modelos ni a los archivos de los alumnos.
+Usa HTTPS para el micrófono y permite los workers locales en la política del sitio. En un despliegue estático las funciones de navegador y la demo quedan disponibles. El clasificador de voicings funciona en el navegador. Los modelos externos de audio requieren la versión local. Para biblioteca con cuenta y Mundo, sigue la [guía del servicio web](../web/README.md). El sitio no incluye acceso remoto a tu computadora, a tus modelos ni a los archivos de los alumnos.
